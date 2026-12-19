@@ -2,8 +2,17 @@
 {% set nav = "home" %}
 {% block title %}总览 · 提示词平台{% endblock %}
 {% block content %}
-<h1>总览</h1>
-<p class="lead">这里汇总提示词库、领域和最近一次采集。排名同时参考评测、评分、使用、新鲜度和来源质量。</p>
+{% set status_labels = {"success": "成功", "partial": "部分失败", "failed": "失败", "running": "进行中", "busy": "忙碌"} %}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>总览</h1>
+    <p class="lead">这里汇总提示词库、领域和最近一次采集。排名同时参考评测、评分、使用、新鲜度和来源质量。</p>
+  </div>
+  <div class="page-actions">
+    <a class="button secondary" href="/collect">去采集</a>
+    <a class="button" href="/prompts/new">新增提示词</a>
+  </div>
+</div>
 <div class="grid stats">
   <div class="card stat"><div class="label">提示词</div><div class="value">{{ stats.prompts }}</div></div>
   <div class="card stat"><div class="label">领域</div><div class="value">{{ stats.domains }}</div></div>
@@ -11,34 +20,49 @@
   <div class="card stat"><div class="label">启用中的来源</div><div class="value">{{ stats.sources }}</div></div>
 </div>
 <div class="split">
-  <section class="card">
-    <h2>当前综合排名</h2>
+  <section class="card flush">
+    <div class="card-head">
+      <h2>当前综合排名</h2>
+      <a class="extra" href="/rankings">查看完整排行 →</a>
+    </div>
+    <div class="table-wrap">
     <table>
-      <thead><tr><th>名次</th><th>标题</th><th>领域</th><th>分数</th></tr></thead>
+      <thead><tr><th class="col-rank">名次</th><th>标题</th><th>领域</th><th class="num">分数</th></tr></thead>
       <tbody>
       {% for item in ranked %}
         <tr>
-          <td><span class="rank">{{ item.rank }}</span></td>
-          <td><a href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
-          <td>{{ item.domain_name or "未分类" }}</td>
-          <td>{{ item.score }}</td>
+          <td><span class="rank {{ 'top-1' if item.rank == 1 else ('top' if item.rank <= 3 else '') }}">{{ item.rank }}</span></td>
+          <td><a class="cell-title" href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
+          <td><span class="tag">{{ item.domain_name or "未分类" }}</span></td>
+          <td class="num">{{ item.score }}</td>
         </tr>
       {% else %}
-        <tr><td colspan="4" class="muted">还没有提示词。</td></tr>
+        <tr><td colspan="4"><div class="empty">还没有提示词。</div></td></tr>
       {% endfor %}
       </tbody>
     </table>
-    <p><a href="/rankings">查看完整排行</a></p>
+    </div>
   </section>
   <section class="card">
-    <h2>最近采集</h2>
+    <div class="card-head"><h2>最近采集</h2></div>
     {% for run in runs %}
-      <p class="small"><strong>{{ run.status }}</strong> · {{ run.trigger }} · {{ run.started_at|shanghai }}<br>
-      新增 {{ run.added }}，更新 {{ run.updated }}，跳过 {{ run.skipped }}，失败来源 {{ run.failed_sources }}</p>
+      <div class="run-item">
+        <div class="list-meta small">
+          <span class="status {{ run.status }}">{{ status_labels.get(run.status, run.status) }}</span>
+          <span class="muted">{{ run.trigger }}</span>
+          <span class="muted">{{ run.started_at|shanghai }}</span>
+        </div>
+        <div class="run-stats">
+          <span>新增 <b>{{ run.added }}</b></span>
+          <span>更新 <b>{{ run.updated }}</b></span>
+          <span>跳过 <b>{{ run.skipped }}</b></span>
+          <span>失败来源 <b>{{ run.failed_sources }}</b></span>
+        </div>
+      </div>
     {% else %}
-      <p class="muted">还没有采集记录。可以到「每日采集」手动执行一次。</p>
+      <div class="empty">还没有采集记录。可以到「每日采集」手动执行一次。</div>
     {% endfor %}
-    <p><a class="button" href="/collect">去采集</a></p>
+    <p class="card-foot"><a class="button secondary small-btn" href="/collect">去采集</a></p>
   </section>
 </div>
 {% endblock %}

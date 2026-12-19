@@ -2,45 +2,56 @@
 {% set nav = "domains" %}
 {% block title %}{{ domain.name }} · 领域库{% endblock %}
 {% block content %}
-<h1>{{ domain.name }}</h1>
-<p class="lead">{{ domain.description or "该领域的提示词库。" }} 共 {{ total }} 条，名次为领域内排名。</p>
-<div class="card">
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="breadcrumb"><a href="/domains">领域</a><span class="sep">/</span><span>{{ domain.name }}</span></p>
+    <h1>{{ domain.name }}</h1>
+    <p class="lead">{{ domain.description or "该领域的提示词库。" }} 共 {{ total }} 条，名次为领域内排名。</p>
+  </div>
+  <div class="page-actions"><a class="button secondary" href="/prompts?domain_id={{ domain.id }}">在提示词库中筛选</a></div>
+</div>
+<div class="card flush">
+  <div class="card-head"><h2>领域提示词</h2><span class="extra">共 {{ total }} 条</span></div>
+  <div class="table-wrap">
   <table>
-    <thead><tr><th>领域名次</th><th>标题</th><th>分数</th><th>版本</th><th>来源</th></tr></thead>
+    <thead><tr><th class="col-rank">领域名次</th><th>标题</th><th class="num">分数</th><th>版本</th><th>来源</th></tr></thead>
     <tbody>
     {% for item in items %}
       <tr>
-        <td><span class="rank">{{ item.rank }}</span></td>
-        <td><a href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
-        <td>{{ item.score }}</td>
-        <td>v{{ item.current_version }}</td>
+        <td><span class="rank {{ 'top-1' if item.rank == 1 else ('top' if item.rank <= 3 else '') }}">{{ item.rank }}</span></td>
+        <td><a class="cell-title" href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
+        <td class="num">{{ item.score }}</td>
+        <td class="nowrap">v{{ item.current_version }}</td>
         <td class="small">{{ item.source }}</td>
       </tr>
     {% else %}
-      <tr><td colspan="5" class="muted">这个领域还没有提示词。</td></tr>
+      <tr><td colspan="5"><div class="empty">这个领域还没有提示词。</div></td></tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
   <div class="pager">
-    {% if page > 1 %}<a href="/domains/{{ domain.id }}?page={{ page - 1 }}">上一页</a>{% endif %}
-    <span class="muted">第 {{ page }} / {{ pages }} 页</span>
-    {% if page < pages %}<a href="/domains/{{ domain.id }}?page={{ page + 1 }}">下一页</a>{% endif %}
+    <span class="total">共 {{ total }} 条</span>
+    {% if page > 1 %}<a href="/domains/{{ domain.id }}?page={{ page - 1 }}">上一页</a>{% else %}<span class="disabled">上一页</span>{% endif %}
+    <span class="current">{{ page }}</span><span class="muted">/ {{ pages }} 页</span>
+    {% if page < pages %}<a href="/domains/{{ domain.id }}?page={{ page + 1 }}">下一页</a>{% else %}<span class="disabled">下一页</span>{% endif %}
   </div>
 </div>
-<section class="card" style="margin-top:16px">
-  <h2>领域测试用例</h2>
+<section class="card form-card" style="margin-top:16px">
+  <div class="card-head"><h2>领域测试用例</h2><span class="extra">共 {{ cases|length }} 个</span></div>
   {% for case in cases %}
-    <p class="small"><strong>{{ case.name }}</strong> · {{ case.input_text }} · {{ case.expected_notes }}</p>
+    <div class="list-item small"><p><strong>{{ case.name }}</strong></p><p>{{ case.input_text }}</p><p class="muted">{{ case.expected_notes }}</p></div>
   {% else %}
-    <p class="muted">还没有领域测试用例。</p>
+    <div class="empty plain">还没有领域测试用例。</div>
   {% endfor %}
+  <h2 class="section-gap">添加用例</h2>
   <form method="post" action="/domains/{{ domain.id }}/cases">
-    <label>名称</label>
-    <input name="name" required>
-    <label>输入</label>
-    <textarea name="input_text"></textarea>
-    <label>期望要点</label>
-    <textarea name="expected_notes"></textarea>
+    <label for="dc-name">名称</label>
+    <input id="dc-name" name="name" required class="full">
+    <label for="dc-input">输入</label>
+    <textarea id="dc-input" name="input_text" style="min-height:90px"></textarea>
+    <label for="dc-expected">期望要点</label>
+    <textarea id="dc-expected" name="expected_notes" style="min-height:90px"></textarea>
     <p><button type="submit">添加领域用例</button></p>
   </form>
 </section>

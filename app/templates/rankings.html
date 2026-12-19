@@ -2,40 +2,48 @@
 {% set nav = "rankings" %}
 {% block title %}排行 · 提示词平台{% endblock %}
 {% block content %}
-<h1>排行</h1>
-<p class="lead">可查看总榜，也可以只看某一个领域。分数按公开公式计算，页面展示名次和综合分。</p>
-<form class="toolbar" method="get" action="/rankings">
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>排行</h1>
+    <p class="lead">可查看总榜，也可以只看某一个领域。分数按公开公式计算，页面展示名次和综合分。</p>
+  </div>
+</div>
+<form class="filter-bar" method="get" action="/rankings">
+  <label class="field"><span>领域</span>
   <select name="domain_id">
     <option value="">全部领域</option>
     {% for domain in domains %}
       <option value="{{ domain.id }}" {% if domain_id|string == domain.id|string %}selected{% endif %}>{{ domain.name }}</option>
     {% endfor %}
-  </select>
+  </select></label>
   <button type="submit">查看</button>
 </form>
 <div class="split">
-  <section class="card">
+  <section class="card flush">
+    <div class="card-head"><h2>{{ "领域排行" if domain_id else "总榜" }}</h2><span class="extra">共 {{ items|length }} 条</span></div>
+    <div class="table-wrap">
     <table>
-      <thead><tr><th>名次</th><th>标题</th><th>领域</th><th>综合分</th><th>评测</th><th>评分</th><th>使用</th></tr></thead>
+      <thead><tr><th class="col-rank">名次</th><th>标题</th><th>领域</th><th class="num">综合分</th><th class="num">评测</th><th class="num">评分</th><th class="num">使用</th></tr></thead>
       <tbody>
       {% for item in items %}
         <tr>
-          <td><span class="rank">{{ item.rank }}</span></td>
-          <td><a href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
-          <td>{{ item.domain_name or "未分类" }}</td>
-          <td>{{ item.score }}</td>
-          <td>{{ item.score_parts.evaluation }}</td>
-          <td>{{ item.score_parts.rating }}</td>
-          <td>{{ item.usage_count }}</td>
+          <td><span class="rank {{ 'top-1' if item.rank == 1 else ('top' if item.rank <= 3 else '') }}">{{ item.rank }}</span></td>
+          <td><a class="cell-title" href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
+          <td><span class="tag">{{ item.domain_name or "未分类" }}</span></td>
+          <td class="num"><strong>{{ item.score }}</strong></td>
+          <td class="num">{{ item.score_parts.evaluation }}</td>
+          <td class="num">{{ item.score_parts.rating }}</td>
+          <td class="num">{{ item.usage_count }}</td>
         </tr>
       {% else %}
-        <tr><td colspan="7" class="muted">暂无排名。</td></tr>
+        <tr><td colspan="7"><div class="empty">暂无排名。</div></td></tr>
       {% endfor %}
       </tbody>
     </table>
+    </div>
   </section>
   <section class="card">
-    <h2>排名公式</h2>
+    <div class="card-head"><h2>排名公式</h2></div>
     <div class="formula small">{{ formula }}</div>
   </section>
 </div>
