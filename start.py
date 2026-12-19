@@ -10,6 +10,46 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+# 放在应用目录之外，重新发布不会覆盖。可用 PROMPT_ENV_FILE 改路径。
+DEFAULT_ENV_FILE = "/www/wwwroot/app-config/prompt-platform.env"
+_ENV_KEYS = {
+    "LLM_API_KEY",
+    "LLM_BASE_URL",
+    "LLM_MODEL",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "OPENAI_MODEL",
+}
+
+
+def load_external_env(path: str | None = None) -> None:
+    """从外部文件读取大模型配置。文件不存在时保持原样，不打印密钥。"""
+    target = Path(path or os.environ.get("PROMPT_ENV_FILE") or DEFAULT_ENV_FILE)
+    try:
+        raw = target.read_text(encoding="utf-8")
+    except OSError:
+        return
+    for line in raw.splitlines():
+        item = line.strip()
+        if not item or item.startswith("#"):
+            continue
+        if item.startswith("export "):
+            item = item[7:].strip()
+        if "=" not in item:
+            continue
+        key, value = item.split("=", 1)
+        key = key.strip()
+        if key not in _ENV_KEYS:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if not (os.environ.get(key) or "").strip():
+            os.environ[key] = value
+
+
+load_external_env()
+
 
 VIEWER_SCRIPT = """<script data-service-viewer>
 (function () {
