@@ -1,0 +1,4 @@
+{
+  "runtime": "python",
+  "command": ["python3", "start.py"]
+}
