@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}提示词平台{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail">
+      <p class="brand">提示词台</p>
+      <p class="brand-sub">按领域维护提示词库，每日采集、排名、评测与迭代。</p>
+      <nav>
+        <a href="/" class="{{ 'active' if nav == 'home' else '' }}">总览</a>
+        <a href="/prompts" class="{{ 'active' if nav == 'prompts' else '' }}">提示词库</a>
+        <a href="/domains" class="{{ 'active' if nav == 'domains' else '' }}">领域</a>
+        <a href="/rankings" class="{{ 'active' if nav == 'rankings' else '' }}">排行</a>
+        <a href="/collect" class="{{ 'active' if nav == 'collect' else '' }}">每日采集</a>
+        <a href="/evaluate" class="{{ 'active' if nav == 'evaluate' else '' }}">评测</a>
+      </nav>
+      <p class="note">每日任务按北京时间 03:00 运行。未配置大模型密钥时，评测和改写使用本地规则。</p>
+    </aside>
+    <main>
+      {% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+      {% if err %}<div class="error">{{ err }}</div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% set nav = "evaluate" %}
+{% block title %}评测 · 提示词平台{% endblock %}
+{% block content %}
+<h1>评测</h1>
+<p class="lead">
+  {% if llm_configured %}
+    已配置大模型：{{ llm_model }}，接口 {{ llm_base }}。评测会从相关性、准确性、完整性、清晰度和格式符合度打分，并保留书面理由。
+  {% else %}
+    当前没有配置大模型密钥。评测使用规则检查，也可以在提示词详情页做人工评分。配置 LLM_API_KEY 或 OPENAI_API_KEY 后，将改用兼容接口评测。
+  {% endif %}
+</p>
+<div class="split">
+  <section class="card">
+    <h2>选择提示词</h2>
+    <table>
+      <thead><tr><th>标题</th><th>领域</th><th>版本</th></tr></thead>
+      <tbody>
+      {% for prompt in prompts %}
+        <tr>
+          <td><a href="/prompts/{{ prompt.id }}">{{ prompt.title }}</a></td>
+          <td>{{ prompt.domain_name or "未分类" }}</td>
+          <td>v{{ prompt.current_version }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section class="card">
+    <h2>最近评测</h2>
+    {% for item in recent %}
+      <p class="small"><a href="/prompts/{{ item.prompt_id }}">{{ item.title }}</a> · {{ item.overall }} 分 · {{ item.method }} · v{{ item.version }}<br>{{ item.rationale }}</p>
+    {% else %}
+      <p class="muted">还没有评测记录。</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

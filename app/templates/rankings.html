@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% set nav = "rankings" %}
+{% block title %}排行 · 提示词平台{% endblock %}
+{% block content %}
+<h1>排行</h1>
+<p class="lead">可查看总榜，也可以只看某一个领域。分数按公开公式计算，页面展示名次和综合分。</p>
+<form class="toolbar" method="get" action="/rankings">
+  <select name="domain_id">
+    <option value="">全部领域</option>
+    {% for domain in domains %}
+      <option value="{{ domain.id }}" {% if domain_id|string == domain.id|string %}selected{% endif %}>{{ domain.name }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">查看</button>
+</form>
+<div class="split">
+  <section class="card">
+    <table>
+      <thead><tr><th>名次</th><th>标题</th><th>领域</th><th>综合分</th><th>评测</th><th>评分</th><th>使用</th></tr></thead>
+      <tbody>
+      {% for item in items %}
+        <tr>
+          <td><span class="rank">{{ item.rank }}</span></td>
+          <td><a href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
+          <td>{{ item.domain_name or "未分类" }}</td>
+          <td>{{ item.score }}</td>
+          <td>{{ item.score_parts.evaluation }}</td>
+          <td>{{ item.score_parts.rating }}</td>
+          <td>{{ item.usage_count }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7" class="muted">暂无排名。</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section class="card">
+    <h2>排名公式</h2>
+    <div class="formula small">{{ formula }}</div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% set nav = "collect" %}
+{% block title %}每日采集 · 提示词平台{% endblock %}
+{% block content %}
+<h1>每日采集</h1>
+<p class="lead">每天北京时间 03:00 自动采集已启用的公开来源，并按关键词刷新各领域词库。某个来源失败时会记入日志，其余来源继续。也可以现在手动采集。</p>
+<form method="post" action="/collect/run" style="margin-bottom:16px">
+  <button type="submit">立即采集</button>
+</form>
+<div class="split">
+  <section class="card">
+    <h2>采集来源</h2>
+    <table>
+      <thead><tr><th>来源</th><th>类型</th><th>状态</th><th></th></tr></thead>
+      <tbody>
+      {% for source in sources %}
+        <tr>
+          <td>
+            <strong>{{ source.name }}</strong>
+            <div class="small"><a href="{{ source.url }}">{{ source.url }}</a></div>
+            <div class="muted small">{{ source.license_note }}</div>
+          </td>
+          <td>{{ source.source_type }}</td>
+          <td>{{ "启用" if source.enabled else "停用" }}</td>
+          <td>
+            <form method="post" action="/sources/{{ source.id }}/toggle">
+              <input type="hidden" name="enabled" value="{{ 0 if source.enabled else 1 }}">
+              <button class="secondary" type="submit">{{ "停用" if source.enabled else "启用" }}</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <h2>添加来源</h2>
+    <form method="post" action="/sources">
+      <label>名称</label>
+      <input name="name" required style="width:100%">
+      <label>HTTPS 地址</label>
+      <input name="url" required style="width:100%" placeholder="https://">
+      <label>类型</label>
+      <select name="source_type"><option value="csv">csv</option><option value="json">json</option></select>
+      <label>许可说明</label>
+      <input name="license_note" style="width:100%" placeholder="例如 CC0 或 MIT，并写明出处">
+      <label>来源质量 0.1–1.0</label>
+      <input name="quality" type="number" min="0.1" max="1" step="0.01" value="0.7">
+      <p><button class="secondary" type="submit">添加并启用</button></p>
+    </form>
+  </section>
+  <section class="card">
+    <h2>采集日志</h2>
+    {% for run in runs %}
+      <details {% if loop.first %}open{% endif %}>
+        <summary>{{ run.started_at|shanghai }} · {{ run.trigger }} · {{ run.status }} · 新增 {{ run.added }}</summary>
+        <div class="pre small">{{ run.log_text }}</div>
+      </details>
+    {% else %}
+      <p class="muted">还没有采集记录。</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

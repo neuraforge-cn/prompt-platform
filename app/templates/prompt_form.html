@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% set nav = "prompts" %}
+{% block title %}{{ "编辑提示词" if prompt else "新增提示词" }} · 提示词平台{% endblock %}
+{% block content %}
+<h1>{{ "编辑提示词" if prompt else "新增提示词" }}</h1>
+<p class="lead">保存后会写入提示词库。编辑时如果标题或正文变化，会自动留下一个新版本。</p>
+<form class="card" method="post" action="{{ '/prompts/' ~ prompt.id ~ '/edit' if prompt else '/prompts/new' }}">
+  <label>标题</label>
+  <input name="title" required value="{{ prompt.title if prompt else '' }}" style="width:100%">
+  <label>正文</label>
+  <textarea name="content" required>{{ prompt.content if prompt else '' }}</textarea>
+  <label>标签</label>
+  <input name="tags" value="{{ prompt.tags if prompt else '' }}" placeholder="用逗号分隔" style="width:100%">
+  <label>领域</label>
+  <select name="domain_id" required>
+    {% for domain in domains %}
+      <option value="{{ domain.id }}" {% if prompt and prompt.domain_id == domain.id %}selected{% endif %}>{{ domain.name }}</option>
+    {% endfor %}
+  </select>
+  <label>来源</label>
+  <input name="source" value="{{ prompt.source if prompt else '手工录入' }}" style="width:100%">
+  <label>来源地址</label>
+  <input name="source_url" value="{{ prompt.source_url if prompt else '' }}" style="width:100%">
+  <label>许可说明</label>
+  <input name="license_note" value="{{ prompt.license_note if prompt else '用户自行维护' }}" style="width:100%">
+  <p class="actions"><button type="submit">保存</button> <a href="{{ '/prompts/' ~ prompt.id if prompt else '/prompts' }}">取消</a></p>
+</form>
+{% endblock %}

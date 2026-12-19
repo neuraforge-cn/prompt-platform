@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% set nav = "home" %}
+{% block title %}总览 · 提示词平台{% endblock %}
+{% block content %}
+<h1>总览</h1>
+<p class="lead">这里汇总提示词库、领域和最近一次采集。排名同时参考评测、评分、使用、新鲜度和来源质量。</p>
+<div class="grid stats">
+  <div class="card stat"><div class="label">提示词</div><div class="value">{{ stats.prompts }}</div></div>
+  <div class="card stat"><div class="label">领域</div><div class="value">{{ stats.domains }}</div></div>
+  <div class="card stat"><div class="label">已评测</div><div class="value">{{ stats.evaluated }}</div></div>
+  <div class="card stat"><div class="label">启用中的来源</div><div class="value">{{ stats.sources }}</div></div>
+</div>
+<div class="split">
+  <section class="card">
+    <h2>当前综合排名</h2>
+    <table>
+      <thead><tr><th>名次</th><th>标题</th><th>领域</th><th>分数</th></tr></thead>
+      <tbody>
+      {% for item in ranked %}
+        <tr>
+          <td><span class="rank">{{ item.rank }}</span></td>
+          <td><a href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
+          <td>{{ item.domain_name or "未分类" }}</td>
+          <td>{{ item.score }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4" class="muted">还没有提示词。</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p><a href="/rankings">查看完整排行</a></p>
+  </section>
+  <section class="card">
+    <h2>最近采集</h2>
+    {% for run in runs %}
+      <p class="small"><strong>{{ run.status }}</strong> · {{ run.trigger }} · {{ run.started_at|shanghai }}<br>
+      新增 {{ run.added }}，更新 {{ run.updated }}，跳过 {{ run.skipped }}，失败来源 {{ run.failed_sources }}</p>
+    {% else %}
+      <p class="muted">还没有采集记录。可以到「每日采集」手动执行一次。</p>
+    {% endfor %}
+    <p><a class="button" href="/collect">去采集</a></p>
+  </section>
+</div>
+{% endblock %}

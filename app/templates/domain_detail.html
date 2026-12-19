@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% set nav = "domains" %}
+{% block title %}{{ domain.name }} · 领域库{% endblock %}
+{% block content %}
+<h1>{{ domain.name }}</h1>
+<p class="lead">{{ domain.description or "该领域的提示词库。" }} 共 {{ total }} 条，名次为领域内排名。</p>
+<div class="card">
+  <table>
+    <thead><tr><th>领域名次</th><th>标题</th><th>分数</th><th>版本</th><th>来源</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+      <tr>
+        <td><span class="rank">{{ item.rank }}</span></td>
+        <td><a href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
+        <td>{{ item.score }}</td>
+        <td>v{{ item.current_version }}</td>
+        <td class="small">{{ item.source }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="muted">这个领域还没有提示词。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="pager">
+    {% if page > 1 %}<a href="/domains/{{ domain.id }}?page={{ page - 1 }}">上一页</a>{% endif %}
+    <span class="muted">第 {{ page }} / {{ pages }} 页</span>
+    {% if page < pages %}<a href="/domains/{{ domain.id }}?page={{ page + 1 }}">下一页</a>{% endif %}
+  </div>
+</div>
+<section class="card" style="margin-top:16px">
+  <h2>领域测试用例</h2>
+  {% for case in cases %}
+    <p class="small"><strong>{{ case.name }}</strong> · {{ case.input_text }} · {{ case.expected_notes }}</p>
+  {% else %}
+    <p class="muted">还没有领域测试用例。</p>
+  {% endfor %}
+  <form method="post" action="/domains/{{ domain.id }}/cases">
+    <label>名称</label>
+    <input name="name" required>
+    <label>输入</label>
+    <textarea name="input_text"></textarea>
+    <label>期望要点</label>
+    <textarea name="expected_notes"></textarea>
+    <p><button type="submit">添加领域用例</button></p>
+  </form>
+</section>
+{% endblock %}

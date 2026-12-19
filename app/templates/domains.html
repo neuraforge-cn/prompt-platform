@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% set nav = "domains" %}
+{% block title %}领域 · 提示词平台{% endblock %}
+{% block content %}
+<h1>领域</h1>
+<p class="lead">维护行业或专业领域。每个领域有自己的提示词库和领域内排名。删除领域后，其中的提示词会移到「未分类」。</p>
+<form class="card toolbar" method="post" action="/domains">
+  <input name="name" required placeholder="新领域名称">
+  <input name="description" placeholder="说明" style="min-width:240px">
+  <button type="submit">添加领域</button>
+</form>
+<div class="card" style="margin-top:16px">
+  <table>
+    <thead><tr><th>领域</th><th>说明</th><th>提示词</th><th>维护</th></tr></thead>
+    <tbody>
+    {% for domain in domains %}
+      <tr>
+        <td><a href="/domains/{{ domain.id }}">{{ domain.name }}</a></td>
+        <td class="small">{{ domain.description }}</td>
+        <td>{{ domain.prompt_count }}</td>
+        <td>
+          {% if domain.name != "未分类" %}
+          <form method="post" action="/domains/{{ domain.id }}/rename" class="inline">
+            <input name="name" value="{{ domain.name }}" required>
+            <input name="description" value="{{ domain.description }}">
+            <button class="secondary" type="submit">保存</button>
+          </form>
+          <form method="post" action="/domains/{{ domain.id }}/merge" class="inline">
+            <select name="target_id">
+              {% for other in domains if other.id != domain.id %}
+                <option value="{{ other.id }}">合并到 {{ other.name }}</option>
+              {% endfor %}
+            </select>
+            <button class="secondary" type="submit">合并</button>
+          </form>
+          <form method="post" action="/domains/{{ domain.id }}/delete" onsubmit="return confirm('删除后，该领域的提示词会移到未分类。确定？')">
+            <button class="danger" type="submit">删除</button>
+          </form>
+          {% else %}
+            <span class="muted small">系统领域，不可改名或删除</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

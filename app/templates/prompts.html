@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set nav = "prompts" %}
+{% block title %}提示词库 · 提示词平台{% endblock %}
+{% block content %}
+<h1>提示词库</h1>
+<p class="lead">可按关键词、领域、标签和来源筛选。列表中的名次和分数按当前筛选结果计算。</p>
+<form class="toolbar" method="get" action="/prompts">
+  <input type="search" name="q" value="{{ q }}" placeholder="搜索标题、正文、标签或来源">
+  <select name="domain_id">
+    <option value="">全部领域</option>
+    {% for domain in domains %}
+      <option value="{{ domain.id }}" {% if domain_id|string == domain.id|string %}selected{% endif %}>{{ domain.name }}</option>
+    {% endfor %}
+  </select>
+  <input type="text" name="tag" value="{{ tag }}" placeholder="标签">
+  <select name="source">
+    <option value="">全部来源</option>
+    {% for item in sources %}
+      <option value="{{ item }}" {% if source == item %}selected{% endif %}>{{ item }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">筛选</button>
+  <a class="button secondary" href="/prompts/new">新增提示词</a>
+</form>
+<div class="card">
+  <p class="muted small">共 {{ total }} 条</p>
+  <table>
+    <thead><tr><th>名次</th><th>标题</th><th>领域</th><th>来源</th><th>版本</th><th>分数</th><th>更新</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+      <tr>
+        <td><span class="rank">{{ item.rank }}</span></td>
+        <td><a href="/prompts/{{ item.id }}">{{ item.title }}</a><div class="muted small">{{ item.tags }}</div></td>
+        <td>{{ item.domain_name or "未分类" }}</td>
+        <td class="small">{{ item.source }}</td>
+        <td>v{{ item.current_version }}</td>
+        <td>{{ item.score }}</td>
+        <td class="small">{{ item.updated_at|shanghai }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="muted">没有符合条件的提示词。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="pager">
+    {% if page > 1 %}<a href="/prompts?q={{ q }}&domain_id={{ domain_id }}&tag={{ tag }}&source={{ source }}&page={{ page - 1 }}">上一页</a>{% endif %}
+    <span class="muted">第 {{ page }} / {{ pages }} 页</span>
+    {% if page < pages %}<a href="/prompts?q={{ q }}&domain_id={{ domain_id }}&tag={{ tag }}&source={{ source }}&page={{ page + 1 }}">下一页</a>{% endif %}
+  </div>
+</div>
+{% endblock %}

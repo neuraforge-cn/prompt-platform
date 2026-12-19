@@ -1,0 +1,145 @@
+:root {
+  --ink: #1c1915;
+  --muted: #6d645b;
+  --paper: #f4efe6;
+  --card: #fffdf8;
+  --line: #e4d9c8;
+  --cinnabar: #9d3b2f;
+  --cinnabar-dark: #7c2d24;
+  --pine: #1f4d45;
+  --gold: #8a6232;
+  --shadow: 0 10px 30px rgba(48, 36, 22, 0.06);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background:
+    radial-gradient(circle at top left, rgba(157, 59, 47, 0.08), transparent 28%),
+    var(--paper);
+  color: var(--ink);
+  min-height: 100vh;
+}
+
+a { color: var(--pine); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+.rail {
+  background: #231f1b;
+  color: #f6f0e6;
+  padding: 28px 18px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  min-width: 232px;
+}
+.brand { font-size: 22px; letter-spacing: 0.08em; margin: 0 0 6px; white-space: nowrap; }
+.brand-sub { color: #cbbba6; font-size: 12px; margin: 0 0 28px; line-height: 1.6; }
+.rail nav { display: flex; flex-direction: column; gap: 6px; }
+.rail a {
+  color: #f6f0e6;
+  padding: 10px 12px;
+  border-radius: 10px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.rail a:hover, .rail a.active { background: rgba(255, 255, 255, 0.08); }
+.rail .note { margin-top: 28px; color: #cbbba6; font-size: 12px; line-height: 1.7; }
+
+main { padding: 28px 32px 48px; }
+h1 { font-size: 28px; margin: 0 0 8px; font-weight: 650; }
+h2 { font-size: 18px; margin: 0 0 12px; }
+.lead { color: var(--muted); margin: 0 0 22px; line-height: 1.7; }
+
+.flash, .error {
+  padding: 10px 14px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+}
+.flash { background: #e7f2ee; color: var(--pine); }
+.error { background: #f8e8e4; color: var(--cinnabar-dark); }
+
+.grid { display: grid; gap: 16px; }
+.stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 22px; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow);
+}
+.stat .label { color: var(--muted); font-size: 13px; }
+.stat .value { font-size: 28px; margin-top: 6px; }
+
+.toolbar, form.inline, .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.toolbar { margin-bottom: 16px; }
+input, select, textarea, button {
+  font: inherit;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  background: white;
+  color: var(--ink);
+}
+textarea { width: 100%; min-height: 140px; line-height: 1.6; }
+button, .button {
+  background: var(--cinnabar);
+  color: white;
+  border-color: var(--cinnabar);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+button.secondary, .button.secondary {
+  background: white;
+  color: var(--ink);
+  border-color: var(--line);
+}
+button.danger { background: white; color: var(--cinnabar); border-color: #e2b7b1; }
+label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 6px; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 550; font-size: 13px; white-space: nowrap; }
+td form button { white-space: nowrap; }
+.rank {
+  display: inline-flex;
+  min-width: 28px;
+  justify-content: center;
+  background: #f3e6d4;
+  color: var(--gold);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-weight: 650;
+}
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.pre {
+  white-space: pre-wrap;
+  background: #faf6ef;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  line-height: 1.7;
+}
+.split { display: grid; grid-template-columns: 1.4fr 0.8fr; gap: 16px; }
+.stack { display: grid; gap: 16px; }
+.pill {
+  display: inline-block;
+  background: #efe6d8;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 12px;
+  margin-right: 4px;
+}
+.pager { display: flex; gap: 10px; margin-top: 14px; align-items: center; }
+.formula { white-space: pre-wrap; line-height: 1.7; color: #3d3832; }
+@media (max-width: 900px) {
+  .shell { grid-template-columns: 1fr; }
+  .rail { position: relative; height: auto; min-width: 0; }
+  .rail nav { flex-direction: row; flex-wrap: wrap; }
+  .stats, .split { grid-template-columns: 1fr; }
+  main { padding: 18px; }
+}
