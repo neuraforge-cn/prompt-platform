@@ -2,6 +2,7 @@
 {% set nav = "domains" %}
 {% block title %}领域 · 提示词平台{% endblock %}
 {% block content %}
+<script>document.documentElement.classList.add("js");</script>
 <div class="page-head">
   <div class="page-head-main">
     <h1>领域</h1>
@@ -19,36 +20,58 @@
     <span class="extra">共 {{ domains|length }} 个</span>
   </div>
   <div class="table-wrap">
-  <table>
+  <table class="domain-table">
     <thead><tr><th>领域</th><th>说明</th><th class="num">提示词</th><th>维护</th></tr></thead>
     <tbody>
     {% for domain in domains %}
       <tr>
         <td class="nowrap"><a class="cell-title" href="/domains/{{ domain.id }}">{{ domain.name }}</a></td>
-        <td class="small">{{ domain.description or "—" }}</td>
+        <td class="small domain-desc">{{ domain.description or "—" }}</td>
         <td class="num">{{ domain.prompt_count }}</td>
-        <td>
+        <td class="col-ops">
           {% if domain.name != "未分类" %}
-          <div class="maintain">
-          <form method="post" action="/domains/{{ domain.id }}/rename" class="inline">
-            <input name="name" value="{{ domain.name }}" required aria-label="领域名称">
-            <input name="description" value="{{ domain.description }}" aria-label="领域说明" placeholder="说明">
-            <button class="secondary" type="submit">保存</button>
-          </form>
-          <div class="actions">
-          <form method="post" action="/domains/{{ domain.id }}/merge" class="inline">
-            <select name="target_id" aria-label="合并目标">
-              {% for other in domains if other.id != domain.id %}
-                <option value="{{ other.id }}">合并到 {{ other.name }}</option>
-              {% endfor %}
-            </select>
-            <button class="secondary" type="submit">合并</button>
-          </form>
-          <form method="post" action="/domains/{{ domain.id }}/delete" onsubmit="return confirm('删除后，该领域的提示词会移到未分类。确定？')">
-            <button class="danger" type="submit">删除</button>
-          </form>
+          <div class="row-ops js-only" role="group" aria-label="维护{{ domain.name }}">
+            <button type="button" class="op-link" data-dialog="dlg-edit-{{ domain.id }}">编辑</button>
+            <button type="button" class="op-link" data-dialog="dlg-merge-{{ domain.id }}">合并</button>
+            <span class="op-sep" aria-hidden="true"></span>
+            <button type="button" class="op-link op-danger" data-dialog="dlg-delete-{{ domain.id }}">删除</button>
           </div>
-          </div>
+          <details class="ops-fallback nojs-only">
+            <summary>维护</summary>
+            <div class="ops-fallback-body">
+              <details class="op-panel">
+                <summary>编辑</summary>
+                <form method="post" action="/domains/{{ domain.id }}/rename" class="fallback-form">
+                  <label for="fb-edit-name-{{ domain.id }}">名称</label>
+                  <input id="fb-edit-name-{{ domain.id }}" name="name" value="{{ domain.name }}" required>
+                  <label for="fb-edit-desc-{{ domain.id }}">说明</label>
+                  <textarea id="fb-edit-desc-{{ domain.id }}" name="description" rows="3">{{ domain.description }}</textarea>
+                  <div class="fallback-actions"><button type="submit" class="small-btn">保存</button></div>
+                </form>
+              </details>
+              <details class="op-panel">
+                <summary>合并</summary>
+                <form method="post" action="/domains/{{ domain.id }}/merge" class="fallback-form">
+                  <p class="dialog-note">将「{{ domain.name }}」合并到目标领域。合并后，「{{ domain.name }}」的提示词和领域测试用例会转到目标领域，「{{ domain.name }}」会被删除。</p>
+                  <label for="fb-merge-{{ domain.id }}">目标领域</label>
+                  <select id="fb-merge-{{ domain.id }}" name="target_id" required>
+                    <option value="" selected>请选择目标领域</option>
+                    {% for other in domains if other.id != domain.id %}
+                      <option value="{{ other.id }}">{{ other.name }}</option>
+                    {% endfor %}
+                  </select>
+                  <div class="fallback-actions"><button type="submit" class="small-btn">确认合并</button></div>
+                </form>
+              </details>
+              <details class="op-panel">
+                <summary class="op-danger-text">删除</summary>
+                <form method="post" action="/domains/{{ domain.id }}/delete" class="fallback-form">
+                  <p class="dialog-note">删除「{{ domain.name }}」后，该领域的提示词会移到「未分类」。</p>
+                  <div class="fallback-actions"><button type="submit" class="danger small-btn">确认删除</button></div>
+                </form>
+              </details>
+            </div>
+          </details>
           {% else %}
             <span class="status off">系统领域，不可改名或删除</span>
           {% endif %}
@@ -61,4 +84,95 @@
   </table>
   </div>
 </div>
+
+{% for domain in domains if domain.name != "未分类" %}
+<dialog class="modal" id="dlg-edit-{{ domain.id }}" aria-labelledby="dlg-edit-title-{{ domain.id }}">
+  <form method="post" action="/domains/{{ domain.id }}/rename">
+    <div class="modal-head">
+      <h2 id="dlg-edit-title-{{ domain.id }}">编辑领域</h2>
+      <button type="button" data-close class="modal-close" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <label for="edit-name-{{ domain.id }}">名称</label>
+      <input id="edit-name-{{ domain.id }}" class="full" name="name" value="{{ domain.name }}" required>
+      <label for="edit-desc-{{ domain.id }}">说明</label>
+      <textarea id="edit-desc-{{ domain.id }}" name="description" rows="3">{{ domain.description }}</textarea>
+    </div>
+    <div class="modal-foot">
+      <button type="button" data-close class="secondary">取消</button>
+      <button type="submit">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="dlg-merge-{{ domain.id }}" aria-labelledby="dlg-merge-title-{{ domain.id }}">
+  <form method="post" action="/domains/{{ domain.id }}/merge">
+    <div class="modal-head">
+      <h2 id="dlg-merge-title-{{ domain.id }}">合并领域</h2>
+      <button type="button" data-close class="modal-close" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="dialog-note">将「<strong>{{ domain.name }}</strong>」合并到其他领域。合并后，「{{ domain.name }}」的提示词和领域测试用例会转到目标领域，「{{ domain.name }}」会被删除。</p>
+      <label for="merge-target-{{ domain.id }}">目标领域</label>
+      <select id="merge-target-{{ domain.id }}" class="full" name="target_id" required>
+        <option value="" selected>请选择目标领域</option>
+        {% for other in domains if other.id != domain.id %}
+          <option value="{{ other.id }}">{{ other.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="modal-foot">
+      <button type="button" data-close class="secondary">取消</button>
+      <button type="submit">确认合并</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="dlg-delete-{{ domain.id }}" aria-labelledby="dlg-delete-title-{{ domain.id }}">
+  <form method="post" action="/domains/{{ domain.id }}/delete">
+    <div class="modal-head">
+      <h2 id="dlg-delete-title-{{ domain.id }}">删除领域</h2>
+      <button type="button" data-close class="modal-close" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="dialog-note">确定删除「<strong>{{ domain.name }}</strong>」吗？删除后，该领域的提示词会移到「未分类」。</p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" data-close class="secondary">取消</button>
+      <button type="submit" class="danger-solid">确认删除</button>
+    </div>
+  </form>
+</dialog>
+{% endfor %}
+
+<script>
+(function () {
+  var opener = null;
+  document.querySelectorAll("[data-dialog]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var dlg = document.getElementById(btn.getAttribute("data-dialog"));
+      if (!dlg || typeof dlg.showModal !== "function") return;
+      dlg.querySelectorAll("form").forEach(function (f) { f.reset(); });
+      opener = btn;
+      dlg.showModal();
+      var field = dlg.querySelector(".modal-body input, .modal-body select, .modal-body textarea");
+      if (field) { field.focus(); if (field.select && field.tagName === "INPUT") field.select(); }
+    });
+  });
+  document.querySelectorAll("dialog.modal").forEach(function (dlg) {
+    dlg.addEventListener("click", function (e) {
+      if (e.target !== dlg) return;
+      var r = dlg.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+    });
+    dlg.querySelectorAll("[data-close]").forEach(function (b) {
+      b.addEventListener("click", function () { dlg.close(); });
+    });
+    dlg.addEventListener("close", function () {
+      if (opener && document.contains(opener)) opener.focus();
+      opener = null;
+    });
+  });
+})();
+</script>
 {% endblock %}
