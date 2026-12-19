@@ -7,11 +7,11 @@ from contextlib import asynccontextmanager
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app import db, evaluation, library, llm, ranking
+from app import db, evaluation, identity, library, llm, ranking
 from app.collection import (
     add_source,
     list_runs,
@@ -42,6 +42,18 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="提示词平台", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(__import__("pathlib").Path(__file__).resolve().parent / "static")), name="static")
+
+
+@app.middleware("http")
+async def require_signed_in_viewer(request: Request, call_next):
+    path = request.url.path
+    if path == "/health" or path.startswith("/static/"):
+        return await call_next(request)
+    viewer = identity.verify_viewer(request.headers)
+    if viewer is None:
+        return Response("需要登录后才能使用", status_code=401, media_type="text/plain; charset=utf-8")
+    request.state.viewer = viewer
+    return await call_next(request)
 
 
 def render(request: Request, name: str, **context) -> HTMLResponse:

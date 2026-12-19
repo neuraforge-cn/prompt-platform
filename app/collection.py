@@ -19,6 +19,7 @@ from app.timeutil import utc_now_iso
 
 USER_AGENT = "PromptLibraryBot/1.0 (daily prompt collection; respects robots.txt)"
 MAX_BYTES = 20_000_000
+MAX_ROBOTS_BYTES = 256_000
 MAX_ITEMS = 4000
 MAX_CONTENT = 100_000
 TIMEOUT = 25.0
@@ -86,25 +87,42 @@ def set_source_enabled(source_id: int, enabled: bool) -> None:
     db.execute("UPDATE sources SET enabled = ? WHERE id = ?", (1 if enabled else 0, source_id))
 
 
-def _host_is_public(hostname: str) -> bool:
+def _ip_is_public(value: str) -> bool:
+    ip = ipaddress.ip_address(value)
+    return not (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def resolve_public_ip(hostname: str) -> str:
+    """解析主机，并在连接前确认每一个地址都是公网地址。"""
     try:
-        infos = socket.getaddrinfo(hostname, None)
+        literal = ipaddress.ip_address(hostname)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not _ip_is_public(hostname):
+            raise ValueError("来源地址不能指向内网或本机")
+        return hostname
+    try:
+        infos = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
         raise ValueError(f"无法解析来源主机：{hostname}") from exc
-    if not infos:
-        raise ValueError(f"无法解析来源主机：{hostname}")
+    addresses = []
     for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_multicast
-            or ip.is_reserved
-            or ip.is_unspecified
-        ):
-            return False
-    return True
+        address = info[4][0]
+        if address not in addresses:
+            addresses.append(address)
+    if not addresses:
+        raise ValueError(f"无法解析来源主机：{hostname}")
+    if any(not _ip_is_public(address) for address in addresses):
+        raise ValueError("来源地址不能指向内网或本机")
+    return addresses[0]
 
 
 def validate_source_url(url: str) -> str:
@@ -113,9 +131,45 @@ def validate_source_url(url: str) -> str:
         raise ValueError("来源地址必须是 https")
     if not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("来源地址无效")
-    if not _host_is_public(parsed.hostname):
-        raise ValueError("来源地址不能指向内网或本机")
+    if parsed.port not in (None, 443):
+        raise ValueError("来源地址只允许 https 默认端口")
+    resolve_public_ip(parsed.hostname)
     return url.strip()
+
+
+class _PinnedTransport(httpx.HTTPTransport):
+    """连到刚才核对过的公网地址，避免解析结果在连接时被换成内网地址。"""
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        host = request.url.host
+        if not host:
+            raise ValueError("来源地址无效")
+        ip = resolve_public_ip(host)
+        pinned_host = f"[{ip}]" if ":" in ip else ip
+        headers = request.headers.copy()
+        headers["host"] = host
+        pinned = httpx.Request(
+            request.method,
+            request.url.copy_with(host=pinned_host),
+            headers=headers,
+            stream=request.stream,
+            extensions={**request.extensions, "sni_hostname": host},
+        )
+        return super().handle_request(pinned)
+
+
+def _read_limited(response: httpx.Response, limit: int) -> bytes:
+    declared = response.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise RuntimeError("来源文件超过大小上限")
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in response.iter_bytes():
+        total += len(chunk)
+        if total > limit:
+            raise RuntimeError("来源文件超过大小上限")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def add_source(name: str, url: str, source_type: str, license_note: str, quality: float = 0.7) -> int:
@@ -144,15 +198,16 @@ def _robots_allowed(url: str, client: httpx.Client) -> tuple[bool, str]:
         robots_url = origin + "/robots.txt"
         parser = RobotFileParser()
         try:
-            response = client.get(robots_url, headers={"User-Agent": USER_AGENT})
-            if response.status_code == 404:
-                _robots_cache[origin] = None
-            elif response.status_code >= 400:
-                return False, f"读取 robots.txt 失败（HTTP {response.status_code}），已跳过该来源"
-            else:
-                parser.parse(response.text.splitlines())
-                _robots_cache[origin] = parser
-        except httpx.HTTPError as exc:
+            with client.stream("GET", robots_url, headers={"User-Agent": USER_AGENT}) as response:
+                if response.status_code == 404:
+                    _robots_cache[origin] = None
+                elif response.status_code >= 400:
+                    return False, f"读取 robots.txt 失败（HTTP {response.status_code}），已跳过该来源"
+                else:
+                    text = _read_limited(response, MAX_ROBOTS_BYTES).decode("utf-8", errors="replace")
+                    parser.parse(text.splitlines())
+                    _robots_cache[origin] = parser
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
             return False, f"读取 robots.txt 失败：{exc}"
     parser = _robots_cache.get(origin)
     if parser is None:
@@ -165,7 +220,12 @@ def _robots_allowed(url: str, client: httpx.Client) -> tuple[bool, str]:
 def fetch_text(url: str, client: httpx.Client | None = None) -> str:
     validate_source_url(url)
     own = client is None
-    client = client or httpx.Client(timeout=TIMEOUT, follow_redirects=False, headers={"User-Agent": USER_AGENT})
+    client = client or httpx.Client(
+        timeout=TIMEOUT,
+        follow_redirects=False,
+        headers={"User-Agent": USER_AGENT},
+        transport=_PinnedTransport(),
+    )
     try:
         current = url
         for _ in range(4):
@@ -173,18 +233,16 @@ def fetch_text(url: str, client: httpx.Client | None = None) -> str:
             allowed, reason = _robots_allowed(current, client)
             if not allowed:
                 raise RuntimeError(reason)
-            response = client.get(current, headers={"User-Agent": USER_AGENT})
-            if response.status_code in (301, 302, 303, 307, 308):
-                location = response.headers.get("location")
-                if not location:
-                    raise RuntimeError("重定向缺少 Location")
-                current = urljoin(current, location)
-                continue
-            response.raise_for_status()
-            content = response.content
-            if len(content) > MAX_BYTES:
-                raise RuntimeError("来源文件超过大小上限")
-            return content.decode("utf-8", errors="replace")
+            with client.stream("GET", current, headers={"User-Agent": USER_AGENT}) as response:
+                if response.status_code in (301, 302, 303, 307, 308):
+                    location = response.headers.get("location")
+                    if not location:
+                        raise RuntimeError("重定向缺少 Location")
+                    current = urljoin(current, location)
+                    continue
+                response.raise_for_status()
+                content = _read_limited(response, MAX_BYTES)
+                return content.decode("utf-8", errors="replace")
         raise RuntimeError("重定向次数过多")
     finally:
         if own:
