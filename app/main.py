@@ -13,12 +13,14 @@ from fastapi.templating import Jinja2Templates
 
 from app import db, evaluation, identity, library, llm, ranking
 from app.collection import (
+    start_network_probe,
     add_source,
     list_runs,
     list_sources,
     run_collection,
     set_source_enabled,
 )
+from app import scheduler
 from app.scheduler import catch_up_if_needed, start_scheduler, stop_scheduler
 from app.seed import seed_if_empty
 from app.timeutil import format_shanghai
@@ -36,6 +38,8 @@ async def lifespan(_app: FastAPI):
     seed_if_empty()
     start_scheduler()
     catch_up_if_needed()
+    if not scheduler.scheduler_disabled():
+        start_network_probe()
     yield
     stop_scheduler()
 

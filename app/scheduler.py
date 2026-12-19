@@ -41,17 +41,20 @@ def _already_ran_today() -> bool:
 def _run_is_today(run_id: int) -> bool:
     from app.timeutil import parse_iso
 
-    row = db.query_one("SELECT started_at, status, trigger FROM collection_runs WHERE id = ?", (run_id,))
+    row = db.query_one(
+        "SELECT started_at, status, trigger, added, updated, skipped, failed_sources FROM collection_runs WHERE id = ?",
+        (run_id,),
+    )
     if not row:
         return False
     started = parse_iso(row["started_at"]).astimezone(SHANGHAI).date().isoformat()
-    return started == shanghai_today() and row["status"] in ("success", "partial")
+    return started == shanghai_today() and _daily_run_counts(row)
 
 
 def ran_successfully_today() -> bool:
     rows = db.query(
         """
-        SELECT started_at, status, trigger FROM collection_runs
+        SELECT started_at, status, trigger, added, updated, skipped, failed_sources FROM collection_runs
         WHERE trigger IN ('scheduled', 'catchup')
         ORDER BY id DESC LIMIT 20
         """
@@ -60,12 +63,27 @@ def ran_successfully_today() -> bool:
 
     today = shanghai_today()
     for row in rows:
-        if row["status"] not in ("success", "partial"):
+        if not _daily_run_counts(row):
             continue
         started = parse_iso(row["started_at"]).astimezone(SHANGHAI).date().isoformat()
         if started == today:
             return True
     return False
+
+
+def _daily_run_counts(row: dict) -> bool:
+    """全部来源都失败、且没有新增、更新或跳过的记录，不算当天已经采集过。"""
+    if row["status"] == "success":
+        return True
+    if row["status"] != "partial":
+        return False
+    added = int(row.get("added") or 0)
+    updated = int(row.get("updated") or 0)
+    skipped = int(row.get("skipped") or 0)
+    failed = int(row.get("failed_sources") or 0)
+    if failed and added == 0 and updated == 0 and skipped == 0:
+        return False
+    return True
 
 
 def scheduled_job() -> None:

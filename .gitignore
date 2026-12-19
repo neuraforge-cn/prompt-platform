@@ -10,3 +10,4 @@ data/*.db-shm
 .env
 *.log
 .DS_Store
+network-probe.json

@@ -6,7 +6,10 @@ import csv
 import io
 import ipaddress
 import json
+import errno
 import re
+import tarfile
+import time
 from pathlib import Path
 import socket
 import threading
@@ -29,6 +32,21 @@ TIMEOUT = 25.0
 
 _run_lock = threading.Lock()
 _robots_cache: dict[str, RobotFileParser | None] = {}
+# robots.txt 因网络错误读取失败时，短暂记住失败，避免同一站点的每个文件都重新请求。
+_robots_failures: dict[str, tuple[float, str]] = {}
+_robots_locks: dict[str, threading.Lock] = {}
+_robots_locks_guard = threading.Lock()
+ROBOTS_FAILURE_TTL = 60.0
+RETRY_ATTEMPTS = 3
+RETRY_BACKOFF = (0.5, 1.5)
+# 仓库压缩包里有大量图片，压缩后接近 1 GB，只流式读取其中的 Markdown。
+MAX_ARCHIVE_BYTES = 2_000_000_000
+MAX_ARCHIVE_MEMBER_BYTES = 2_000_000
+ARCHIVE_TIMEOUT = 120.0
+# 单个文件连续这样多次下载失败后，认为 raw 站点当前不可用，剩余文件直接改走备用地址。
+RAW_GIVE_UP_AFTER = 8
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROBE_FILE = PROJECT_ROOT / "network-probe.json"
 
 
 DEFAULT_SOURCES = [
@@ -212,24 +230,84 @@ def add_source(name: str, url: str, source_type: str, license_note: str, quality
     )
 
 
+def _is_transient(exc: BaseException) -> bool:
+    """连接被重置、超时、对端断开等临时网络错误可以重试。地址校验失败不算。"""
+    if isinstance(exc, ValueError):
+        return False
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in (429, 500, 502, 503, 504)
+    if isinstance(exc, (httpx.TransportError, ConnectionError, TimeoutError)):
+        return True
+    if isinstance(exc, OSError) and exc.errno in (
+        errno.ECONNRESET,
+        errno.ECONNABORTED,
+        errno.ECONNREFUSED,
+        errno.ETIMEDOUT,
+        errno.EPIPE,
+    ):
+        return True
+    cause = exc.__cause__
+    return cause is not None and cause is not exc and _is_transient(cause)
+
+
+def _sleep_before_retry(attempt: int) -> None:
+    time.sleep(RETRY_BACKOFF[min(attempt, len(RETRY_BACKOFF) - 1)])
+
+
+def _origin_lock(origin: str) -> threading.Lock:
+    with _robots_locks_guard:
+        lock = _robots_locks.get(origin)
+        if lock is None:
+            lock = threading.Lock()
+            _robots_locks[origin] = lock
+        return lock
+
+
+def _fetch_robots(origin: str, client: httpx.Client) -> tuple[RobotFileParser | None, str]:
+    """读取并解析 robots.txt。返回 (解析器, 失败原因)。网络错误会有限重试。"""
+    robots_url = origin + "/robots.txt"
+    last_error = ""
+    for attempt in range(RETRY_ATTEMPTS):
+        parser = RobotFileParser()
+        try:
+            with client.stream("GET", robots_url, headers={"User-Agent": USER_AGENT}) as response:
+                if response.status_code in (404, 410):
+                    return None, ""
+                if response.status_code >= 400:
+                    if response.status_code in (429, 500, 502, 503, 504) and attempt + 1 < RETRY_ATTEMPTS:
+                        last_error = f"读取 robots.txt 失败（HTTP {response.status_code}），已跳过该来源"
+                        _sleep_before_retry(attempt)
+                        continue
+                    return None, f"读取 robots.txt 失败（HTTP {response.status_code}），已跳过该来源"
+                text = _read_limited(response, MAX_ROBOTS_BYTES).decode("utf-8", errors="replace")
+                parser.parse(text.splitlines())
+                return parser, ""
+        except (httpx.HTTPError, RuntimeError, ValueError, OSError) as exc:
+            last_error = f"读取 robots.txt 失败：{exc}"
+            if isinstance(exc, ValueError) or not _is_transient(exc) or attempt + 1 >= RETRY_ATTEMPTS:
+                return None, last_error
+            _sleep_before_retry(attempt)
+    return None, last_error or "读取 robots.txt 失败"
+
+
 def _robots_allowed(url: str, client: httpx.Client) -> tuple[bool, str]:
     parsed = urlparse(url)
     origin = f"{parsed.scheme}://{parsed.netloc}"
     if origin not in _robots_cache:
-        robots_url = origin + "/robots.txt"
-        parser = RobotFileParser()
-        try:
-            with client.stream("GET", robots_url, headers={"User-Agent": USER_AGENT}) as response:
-                if response.status_code == 404:
-                    _robots_cache[origin] = None
-                elif response.status_code >= 400:
-                    return False, f"读取 robots.txt 失败（HTTP {response.status_code}），已跳过该来源"
-                else:
-                    text = _read_limited(response, MAX_ROBOTS_BYTES).decode("utf-8", errors="replace")
-                    parser.parse(text.splitlines())
-                    _robots_cache[origin] = parser
-        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
-            return False, f"读取 robots.txt 失败：{exc}"
+        # 同一站点只让一个线程去读 robots.txt，其余线程等结果。
+        with _origin_lock(origin):
+            if origin not in _robots_cache:
+                failed = _robots_failures.get(origin)
+                if failed and time.monotonic() < failed[0]:
+                    return False, failed[1]
+                parser, error = _fetch_robots(origin, client)
+                if error:
+                    # 读不到 robots.txt 时仍然不访问该站点，只是短时间内不重复请求。
+                    if "HTTP" not in error:
+                        _robots_failures[origin] = (time.monotonic() + ROBOTS_FAILURE_TTL, error)
+                    return False, error
+                _robots_failures.pop(origin, None)
+                _robots_cache[origin] = parser
     parser = _robots_cache.get(origin)
     if parser is None:
         return True, "该站点未提供 robots.txt，按允许访问处理"
@@ -238,36 +316,101 @@ def _robots_allowed(url: str, client: httpx.Client) -> tuple[bool, str]:
     return False, "robots.txt 禁止访问该地址"
 
 
-def fetch_text(url: str, client: httpx.Client | None = None) -> str:
-    validate_source_url(url)
-    own = client is None
-    client = client or httpx.Client(
-        timeout=TIMEOUT,
+def _new_client(accept: str | None = None, timeout: float = TIMEOUT) -> httpx.Client:
+    headers = {"User-Agent": USER_AGENT}
+    if accept:
+        headers["Accept"] = accept
+    return httpx.Client(
+        timeout=timeout,
         follow_redirects=False,
-        headers={"User-Agent": USER_AGENT},
+        headers=headers,
         transport=_PinnedTransport(),
     )
+
+
+def _fetch_once(url: str, client: httpx.Client, limit: int) -> bytes:
+    current = url
+    for _ in range(4):
+        validate_source_url(current)
+        allowed, reason = _robots_allowed(current, client)
+        if not allowed:
+            raise RuntimeError(reason)
+        with client.stream("GET", current, headers={"User-Agent": USER_AGENT}) as response:
+            if response.status_code in (301, 302, 303, 307, 308):
+                location = response.headers.get("location")
+                if not location:
+                    raise RuntimeError("重定向缺少 Location")
+                current = urljoin(current, location)
+                continue
+            response.raise_for_status()
+            return _read_limited(response, limit)
+    raise RuntimeError("重定向次数过多")
+
+
+def fetch_bytes(url: str, client: httpx.Client | None = None, limit: int = MAX_BYTES) -> bytes:
+    """下载并返回字节。每次请求（含重定向）都校验 https 和公网地址，并遵守 robots.txt。临时网络错误有限重试。"""
+    validate_source_url(url)
+    own = client is None
+    client = client or _new_client()
     try:
-        current = url
-        for _ in range(4):
-            validate_source_url(current)
-            allowed, reason = _robots_allowed(current, client)
-            if not allowed:
-                raise RuntimeError(reason)
-            with client.stream("GET", current, headers={"User-Agent": USER_AGENT}) as response:
-                if response.status_code in (301, 302, 303, 307, 308):
-                    location = response.headers.get("location")
-                    if not location:
-                        raise RuntimeError("重定向缺少 Location")
-                    current = urljoin(current, location)
-                    continue
-                response.raise_for_status()
-                content = _read_limited(response, MAX_BYTES)
-                return content.decode("utf-8", errors="replace")
-        raise RuntimeError("重定向次数过多")
+        for attempt in range(RETRY_ATTEMPTS):
+            try:
+                return _fetch_once(url, client, limit)
+            except Exception as exc:
+                if attempt + 1 >= RETRY_ATTEMPTS or not _is_transient(exc):
+                    raise
+                _sleep_before_retry(attempt)
+        raise RuntimeError("下载失败")
     finally:
         if own:
             client.close()
+
+
+def fetch_text(url: str, client: httpx.Client | None = None) -> str:
+    return fetch_bytes(url, client).decode("utf-8", errors="replace")
+
+
+_RAW_FILE = re.compile(r"^https://raw\.githubusercontent\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/([^/]+)/(.+)$")
+HF_PROMPTS_MIRROR = "https://huggingface.co/datasets/fka/prompts.chat/resolve/main/prompts.csv"
+
+
+def fallback_urls(url: str) -> list[tuple[str, str | None]]:
+    """raw.githubusercontent.com 读不到时可用的公开备用地址，返回 (地址, Accept)。"""
+    match = _RAW_FILE.match(url.strip())
+    if not match:
+        return []
+    owner, repo, ref, path = match.groups()
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    result: list[tuple[str, str | None]] = [
+        (f"https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={ref}", "application/vnd.github.raw+json")
+    ]
+    if owner.lower() == "f" and repo.lower() in ("awesome-chatgpt-prompts", "prompts.chat") and path == "prompts.csv":
+        result.append((HF_PROMPTS_MIRROR, None))
+    return result
+
+
+def fetch_source_text(url: str) -> tuple[str, str]:
+    """读取单文件来源。原地址失败时依次尝试备用地址。返回 (内容, 实际使用的备用地址或空串)。"""
+    try:
+        return fetch_text(url), ""
+    except Exception as exc:
+        first = exc
+    if "robots.txt 禁止" in str(first):
+        raise first
+    errors = [f"{urlparse(url).hostname}：{first}"]
+    for alt, accept in fallback_urls(url):
+        client = _new_client(accept)
+        try:
+            text = fetch_bytes(alt, client).decode("utf-8", errors="replace")
+            return text, alt
+        except Exception as exc:
+            errors.append(f"{urlparse(alt).hostname}：{exc}")
+        finally:
+            client.close()
+    if len(errors) == 1:
+        raise first
+    raise RuntimeError("原地址和备用地址都读取失败：" + "；".join(errors))
 
 
 def parse_csv(text: str) -> list[dict]:
@@ -483,14 +626,119 @@ def _github_json(url: str, client: httpx.Client) -> dict:
     return data
 
 
-def load_github_markdown_prompts(url: str) -> list[dict]:
+class _RawUnavailable(RuntimeError):
+    pass
+
+
+def _github_api_file(owner: str, repo: str, branch: str, path: str) -> str:
+    encoded = "/".join(quote(part, safe="") for part in path.split("/"))
+    url = f"https://api.github.com/repos/{owner}/{repo}/contents/{encoded}?ref={quote(branch, safe='')}"
+    client = _new_client("application/vnd.github.raw+json")
+    try:
+        return fetch_bytes(url, client).decode("utf-8", errors="replace")
+    finally:
+        client.close()
+
+
+def _archive_markdown_files(owner: str, repo: str, branch: str, wanted: set[str]) -> tuple[dict[str, str], str]:
+    """从 codeload.github.com 流式读取仓库压缩包，只保留需要的 Markdown。不落盘，不读取图片内容。"""
+    url = f"https://codeload.github.com/{owner}/{repo}/tar.gz/refs/heads/{quote(branch, safe='')}"
+    found: dict[str, str] = {}
+    last_error = ""
+    for attempt in range(2):
+        found = {}
+        client = _new_client(timeout=ARCHIVE_TIMEOUT)
+        try:
+            current = url
+            for _ in range(4):
+                validate_source_url(current)
+                allowed, reason = _robots_allowed(current, client)
+                if not allowed:
+                    raise RuntimeError(reason)
+                with client.stream("GET", current, headers={"User-Agent": USER_AGENT}) as response:
+                    if response.status_code in (301, 302, 303, 307, 308):
+                        location = response.headers.get("location")
+                        if not location:
+                            raise RuntimeError("重定向缺少 Location")
+                        current = urljoin(current, location)
+                        continue
+                    response.raise_for_status()
+                    found = _read_archive_members(response, wanted)
+                    return found, ""
+            raise RuntimeError("重定向次数过多")
+        except Exception as exc:
+            last_error = str(exc)
+            if attempt == 0 and _is_transient(exc):
+                _sleep_before_retry(attempt)
+                continue
+            return found, last_error
+        finally:
+            client.close()
+    return found, last_error
+
+
+def _read_archive_members(response: httpx.Response, wanted: set[str]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    downloaded = 0
+
+    def chunks():
+        nonlocal downloaded
+        for chunk in response.iter_bytes():
+            downloaded += len(chunk)
+            if downloaded > MAX_ARCHIVE_BYTES:
+                raise RuntimeError("仓库压缩包超过大小上限")
+            yield chunk
+
+    kept_bytes = 0
+    with tarfile.open(fileobj=_ChunkReader(chunks()), mode="r|gz") as tar:
+        for member in tar:
+            if not member.isfile():
+                continue
+            # 压缩包第一层目录是 “仓库名-分支”，去掉后才是仓库内路径。
+            _, _, inner = member.name.partition("/")
+            if inner not in wanted:
+                continue
+            if member.size > MAX_ARCHIVE_MEMBER_BYTES:
+                continue
+            handle = tar.extractfile(member)
+            if handle is None:
+                continue
+            data = handle.read(MAX_ARCHIVE_MEMBER_BYTES + 1)
+            kept_bytes += len(data)
+            if kept_bytes > MAX_BYTES:
+                raise RuntimeError("Markdown 提示词合计超过大小上限")
+            found[inner] = data.decode("utf-8", errors="replace")
+            if len(found) >= len(wanted):
+                break
+    return found
+
+
+class _ChunkReader(io.RawIOBase):
+    """把响应分块迭代器包装成 tarfile 流式模式可以读取的文件对象。"""
+
+    def __init__(self, chunks):
+        self._chunks = chunks
+        self._buf = b""
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, target) -> int:
+        while not self._buf:
+            try:
+                self._buf = next(self._chunks)
+            except StopIteration:
+                return 0
+        size = min(len(target), len(self._buf))
+        target[:size] = self._buf[:size]
+        self._buf = self._buf[size:]
+        return size
+
+
+def load_github_markdown_prompts(url: str, notes: list[str] | None = None) -> list[dict]:
     owner, repo = parse_github_repo_url(url)
-    client = httpx.Client(
-        timeout=TIMEOUT,
-        follow_redirects=False,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
-        transport=_PinnedTransport(),
-    )
+    notes = notes if notes is not None else []
+    client = _new_client("application/vnd.github+json")
     try:
         branch = "main"
         tree_url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{branch}?recursive=1"
@@ -510,34 +758,105 @@ def load_github_markdown_prompts(url: str) -> list[dict]:
         if not selected:
             raise RuntimeError("仓库里没有可采集的 Markdown 提示词")
 
+        raw_state = {"failures": 0, "stopped": False, "last": ""}
+        raw_lock = threading.Lock()
+        errors: dict[str, str] = {}
+
         def download(path: str) -> tuple[str, str]:
+            with raw_lock:
+                if raw_state["stopped"]:
+                    # 沿用最近一次失败原因，robots.txt 明确禁止时后面的判断才不会改走备用地址。
+                    raise _RawUnavailable(raw_state["last"] or "raw.githubusercontent.com 连续下载失败，改用备用地址")
             encoded = "/".join(quote(part, safe="") for part in path.split("/"))
             raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{quote(branch, safe='')}/{encoded}"
-            return path, fetch_text(raw_url, client)
+            try:
+                text = fetch_text(raw_url, client)
+            except Exception as exc:
+                with raw_lock:
+                    raw_state["last"] = str(exc)
+                    raw_state["failures"] += 1
+                    if raw_state["failures"] >= RAW_GIVE_UP_AFTER:
+                        raw_state["stopped"] = True
+                raise
+            with raw_lock:
+                raw_state["failures"] = 0
+            return path, text
+
+        texts: dict[str, str] = {}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = {pool.submit(download, path): path for path in selected}
+            for future in as_completed(futures):
+                path = futures[future]
+                try:
+                    _, text = future.result()
+                    texts[path] = text
+                except Exception as exc:
+                    errors[path] = str(exc) or type(exc).__name__
+
+        raw_failed = len(errors)
+        if raw_failed:
+            sample = next(iter(errors.values()))
+            notes.append(
+                f"raw.githubusercontent.com 有 {raw_failed} 个 Markdown 文件下载失败（示例：{sample[:160]}），改用备用地址"
+            )
+
+        # robots.txt 明确禁止的文件不改走备用地址。
+        blocked = {path for path, message in errors.items() if "robots.txt 禁止" in message}
+        missing = [path for path in selected if path not in texts and path not in blocked]
+        # 缺得少时逐个走 GitHub API；缺得多时一次读取仓库压缩包，避免超出 API 频率限制。
+        if missing and len(missing) <= 10:
+            for path in list(missing):
+                try:
+                    texts[path] = _github_api_file(owner, repo, branch, path)
+                    errors.pop(path, None)
+                except Exception as exc:
+                    errors[path] = str(exc) or type(exc).__name__
+            missing = [path for path in selected if path not in texts and path not in blocked]
+            if len(missing) < raw_failed:
+                notes.append(f"已通过 GitHub API 补回 {raw_failed - len(missing)} 个文件")
+        if missing:
+            found, archive_error = _archive_markdown_files(owner, repo, branch, set(missing))
+            for path, text in found.items():
+                texts[path] = text
+                errors.pop(path, None)
+            if found:
+                notes.append(f"已通过 codeload.github.com 仓库压缩包补回 {len(found)} 个文件")
+            if archive_error:
+                notes.append(f"读取仓库压缩包失败：{archive_error[:160]}")
+            missing = [path for path in selected if path not in texts and path not in blocked]
+        if missing and len(missing) <= 10 and raw_failed > 10:
+            for path in list(missing):
+                try:
+                    texts[path] = _github_api_file(owner, repo, branch, path)
+                    errors.pop(path, None)
+                except Exception as exc:
+                    errors[path] = str(exc) or type(exc).__name__
+            missing = [path for path in selected if path not in texts and path not in blocked]
 
         items: list[dict] = []
-        failures = 0
         total_bytes = 0
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            futures = [pool.submit(download, path) for path in selected]
-            for future in as_completed(futures):
-                try:
-                    path, text = future.result()
-                except Exception:
-                    failures += 1
-                    continue
-                total_bytes += len(text.encode("utf-8", errors="replace"))
-                if total_bytes > MAX_BYTES:
-                    raise RuntimeError("Markdown 提示词合计超过大小上限")
-                item = parse_markdown_prompt(path, text)
-                if item:
-                    items.append(item)
-                if len(items) >= MAX_ITEMS:
-                    break
+        for path in selected:
+            text = texts.get(path)
+            if text is None:
+                continue
+            total_bytes += len(text.encode("utf-8", errors="replace"))
+            if total_bytes > MAX_BYTES:
+                raise RuntimeError("Markdown 提示词合计超过大小上限")
+            item = parse_markdown_prompt(path, text)
+            if item:
+                items.append(item)
+            if len(items) >= MAX_ITEMS:
+                break
+        failures = len([path for path in selected if path not in texts])
+        missing = [path for path in selected if path not in texts]
         if not items:
+            if failures:
+                sample = errors.get(missing[0], "")
+                raise RuntimeError(f"有 {failures} 个 Markdown 文件下载失败（示例：{sample[:160]}）")
             raise RuntimeError("没有从 Markdown 中解析出提示词")
-        if failures and failures > max(3, len(selected) // 10):
-            raise RuntimeError(f"有 {failures} 个 Markdown 文件下载失败")
+        if failures:
+            # 部分文件失败时保留已经下载并解析出的提示词，只记录失败数量。
+            notes.append(f"仍有 {failures} 个 Markdown 文件未能下载，已保留成功下载的 {len(items)} 条")
         items.sort(key=lambda item: item["title"])
         return items
     finally:
@@ -634,15 +953,24 @@ def run_collection(trigger: str, fetcher=None) -> dict:
         sources = [row for row in list_sources() if int(row["enabled"]) == 1]
         if not sources:
             logs.append("没有启用的来源")
-        fetch = fetcher or fetch_text
+        fetch = fetcher or fetch_source_text
         for source in sources:
             logs.append(f"开始来源：{source['name']}")
             try:
+                notes: list[str] = []
                 if source["source_type"] == "github-md" and fetcher is None:
-                    items = load_github_markdown_prompts(source["url"])
+                    items = load_github_markdown_prompts(source["url"], notes)
                 else:
-                    text = fetch(source["url"])
+                    fetched = fetch(source["url"])
+                    if isinstance(fetched, tuple):
+                        text, used = fetched
+                        if used:
+                            notes.append(f"原地址读取失败，已改用备用地址 {used}")
+                    else:
+                        text = fetched
                     items = parse_source(source["source_type"], text)
+                for note in notes:
+                    logs.append(f"来源说明：{source['name']}：{note}")
                 result = ingest_items(source, items)
                 added += result["added"]
                 updated += result["updated"]
@@ -663,6 +991,11 @@ def run_collection(trigger: str, fetcher=None) -> dict:
             """,
             (utc_now_iso(), status, added, updated, skipped, failed, "\n".join(logs), run_id),
         )
+        if failed and fetcher is None:
+            # 放到后台，探测慢也不会拖住采集记录的写入。
+            threading.Thread(
+                target=_probe_quietly, args=("collection-failed",), name="network-probe", daemon=True
+            ).start()
         return {
             "id": run_id,
             "status": status,
@@ -693,3 +1026,69 @@ def list_runs(limit: int = 30) -> list[dict]:
 
 def latest_run() -> dict | None:
     return db.query_one("SELECT * FROM collection_runs ORDER BY id DESC LIMIT 1")
+
+
+PROBE_TARGETS = (
+    ("raw.githubusercontent.com robots.txt", "https://raw.githubusercontent.com/robots.txt"),
+    (
+        "raw.githubusercontent.com 英文提示词",
+        "https://raw.githubusercontent.com/f/awesome-chatgpt-prompts/main/prompts.csv",
+    ),
+    ("api.github.com 目录", "https://api.github.com/repos/yaojingang/yao-open-prompts/git/trees/main"),
+    ("codeload.github.com robots.txt", "https://codeload.github.com/robots.txt"),
+    ("huggingface.co 镜像", "https://huggingface.co/datasets/fka/prompts.chat/resolve/main/prompts.csv"),
+)
+
+
+def write_network_probe(reason: str) -> dict:
+    """把不含密钥的网络探测结果写到项目目录，便于确认线上到各公开站点是否连通。"""
+    results = []
+    for label, url in PROBE_TARGETS:
+        entry: dict = {"name": label, "url": url}
+        host = urlparse(url).hostname or ""
+        try:
+            entry["resolved"] = resolve_public_ip(host)
+        except Exception as exc:
+            entry["resolved_error"] = str(exc)[:160]
+        started = time.monotonic()
+        client = _new_client(timeout=10.0)
+        try:
+            with client.stream("GET", url, headers={"User-Agent": USER_AGENT}) as response:
+                entry["status"] = response.status_code
+                size = 0
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > 64_000 and label.endswith("robots.txt") is False and response.status_code == 200:
+                        break
+                entry["bytes_read"] = size
+                entry["ok"] = response.status_code < 500
+        except Exception as exc:
+            entry["ok"] = False
+            entry["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        finally:
+            client.close()
+        entry["seconds"] = round(time.monotonic() - started, 2)
+        results.append(entry)
+    report = {"checked_at": utc_now_iso(), "reason": reason, "results": results}
+    try:
+        PROBE_FILE.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return report
+
+
+def _probe_quietly(reason: str) -> None:
+    try:
+        write_network_probe(reason)
+    except Exception:
+        pass
+
+
+def start_network_probe() -> None:
+    def _run() -> None:
+        try:
+            write_network_probe("startup")
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, name="network-probe", daemon=True).start()
