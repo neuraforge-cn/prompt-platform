@@ -12,6 +12,13 @@ if str(ROOT) not in sys.path:
 
 # 放在应用目录之外，重新发布不会覆盖。可用 PROMPT_ENV_FILE 改路径。
 DEFAULT_ENV_FILE = "/www/wwwroot/app-config/prompt-platform.env"
+_ENV_CANDIDATES = (
+    "/www/wwwroot/app-config/prompt-platform.env",
+    "/www/wwwroot/app-config/prompt-platform",
+    "/www/wwwroot/app-config/prompt-platform/.env",
+    "/www/wwwroot/app-config/prompt-platform/prompt-platform.env",
+)
+STATUS_FILE = ROOT / "llm-env-status.json"
 _ENV_KEYS = {
     "LLM_API_KEY",
     "LLM_BASE_URL",
@@ -22,30 +29,105 @@ _ENV_KEYS = {
 }
 
 
-def load_external_env(path: str | None = None) -> None:
-    """从外部文件读取大模型配置。文件不存在时保持原样，不打印密钥。"""
-    target = Path(path or os.environ.get("PROMPT_ENV_FILE") or DEFAULT_ENV_FILE)
-    try:
-        raw = target.read_text(encoding="utf-8")
-    except OSError:
+def _apply_env_value(key: str, value: str, recognized: list[str]) -> None:
+    key = key.strip().lstrip("\ufeff")
+    if key not in _ENV_KEYS:
         return
-    for line in raw.splitlines():
-        item = line.strip()
-        if not item or item.startswith("#"):
-            continue
-        if item.startswith("export "):
-            item = item[7:].strip()
-        if "=" not in item:
-            continue
-        key, value = item.split("=", 1)
-        key = key.strip()
-        if key not in _ENV_KEYS:
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-            value = value[1:-1]
-        if not (os.environ.get(key) or "").strip():
-            os.environ[key] = value
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1]
+    if key not in recognized:
+        recognized.append(key)
+    if value and not (os.environ.get(key) or "").strip():
+        os.environ[key] = value
+
+
+def load_external_env(path: str | None = None) -> dict:
+    """从外部文件读取大模型配置。文件不存在时保持原样，不记录密钥内容。"""
+    candidates = []
+    if path:
+        candidates = [Path(path)]
+    elif os.environ.get("PROMPT_ENV_FILE"):
+        candidates = [Path(os.environ["PROMPT_ENV_FILE"])]
+    else:
+        candidates = [Path(item) for item in _ENV_CANDIDATES]
+    inspected = []
+    target = candidates[0]
+    for candidate in candidates:
+        info = {
+            "path": str(candidate),
+            "exists": candidate.exists(),
+            "is_file": candidate.is_file(),
+            "is_dir": candidate.is_dir(),
+            "entries": [],
+        }
+        if candidate.is_dir():
+            try:
+                info["entries"] = sorted(item.name for item in candidate.iterdir())[:50]
+            except OSError as exc:
+                info["error"] = type(exc).__name__
+        inspected.append(info)
+        if candidate.is_file():
+            target = candidate
+            break
+    status = {
+        "env_file": str(target),
+        "exists": target.exists(),
+        "is_file": target.is_file(),
+        "readable": False,
+        "error": "",
+        "recognized_keys": [],
+        "parent_entries": [],
+        "candidates": inspected,
+        "configured": False,
+    }
+    parent = target.parent
+    try:
+        if parent.is_dir():
+            status["parent_entries"] = sorted(item.name for item in parent.iterdir())[:50]
+    except OSError as exc:
+        status["error"] = type(exc).__name__
+    try:
+        raw = target.read_text(encoding="utf-8-sig")
+        status["readable"] = True
+    except OSError as exc:
+        status["error"] = type(exc).__name__
+        raw = ""
+    recognized: list[str] = []
+    text_body = raw.strip()
+    if text_body.startswith("{"):
+        try:
+            import json
+            data = json.loads(text_body)
+        except ValueError:
+            data = None
+            status["error"] = status["error"] or "invalid_json"
+        if isinstance(data, dict):
+            for key, value in data.items():
+                if isinstance(value, str):
+                    _apply_env_value(str(key), value, recognized)
+    else:
+        for line in raw.splitlines():
+            item = line.strip()
+            if not item or item.startswith("#"):
+                continue
+            if item.startswith("export "):
+                item = item[7:].strip()
+            if "=" not in item:
+                continue
+            key, value = item.split("=", 1)
+            _apply_env_value(key, value, recognized)
+    status["recognized_keys"] = recognized
+    status["configured"] = bool(
+        (os.environ.get("LLM_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
+    )
+    if path is None:
+        try:
+            import json
+            STATUS_FILE.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+    return status
 
 
 load_external_env()
