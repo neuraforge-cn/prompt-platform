@@ -73,7 +73,7 @@ export LLM_MODEL="gpt-4o-mini"
 
 如果进程在当天 03:00 没有运行，当天第一次打开应用时会补跑一次。补跑和定时任务都记为采集日志。手动点击「立即采集」不会替代这条每日记录的判断，但同样会更新提示词库。
 
-可用环境变量 `PROMPT_DB` 指定 SQLite 文件路径。发布到带 `DATABASE_URL` 的环境时，应用改用 Postgres。
+可用环境变量 `PROMPT_DB` 指定 SQLite 文件路径。发布到带 `DATABASE_URL` 的环境时，应用改用 Postgres。发布环境如果没有 `DATABASE_URL`，SQLite 放在应用目录外的 `/www/wwwroot/app-data/prompt-platform/prompts.db`，重新发布不会覆盖这个文件。
 
 ## 排名怎么算
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -10,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SQLITE = ROOT / "data" / "prompts.db"
+PUBLISH_APP_DIR = Path("/www/wwwroot/apps/prompt-platform")
+PUBLISH_SQLITE = Path("/www/wwwroot/app-data/prompt-platform/prompts.db")
 
 _lock = threading.RLock()
 _sqlite: sqlite3.Connection | None = None
@@ -28,20 +31,58 @@ def published() -> bool:
     return (os.environ.get("CURSOR_APP_ID") or "").strip() != ""
 
 
+def using_publish_storage() -> bool:
+    return PUBLISH_APP_DIR.exists() or Path("/www/wwwroot/app-config/prompt-platform.env").exists()
+
+
 def sqlite_path() -> Path:
     override = (os.environ.get("PROMPT_DB") or "").strip()
-    return Path(override) if override else DEFAULT_SQLITE
+    if override:
+        return Path(override)
+    if using_publish_storage():
+        return PUBLISH_SQLITE
+    return DEFAULT_SQLITE
+
+
+def _sqlite_inside_app(path: Path) -> bool:
+    try:
+        path.resolve().relative_to(ROOT.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _copy_sqlite_file(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+    for suffix in ("-wal", "-shm", "-journal"):
+        extra = Path(str(source) + suffix)
+        if extra.exists():
+            shutil.copy2(extra, Path(str(target) + suffix))
+
+
+def prepare_sqlite_storage() -> Path:
+    """发布时把数据库放到应用目录外。已有线上库文件不覆盖。"""
+    path = sqlite_path()
+    if using_postgres():
+        return path
+    if path.exists():
+        return path
+    legacy = DEFAULT_SQLITE
+    if legacy.exists() and path.resolve() != legacy.resolve():
+        _copy_sqlite_file(legacy, path)
+    return path
 
 
 def _ensure_can_open() -> None:
-    if published() and not using_postgres():
-        raise RuntimeError("DATABASE_URL 未设置：发布环境需要 Postgres，不能把数据写在会丢失的本地磁盘上")
+    if published() and not using_postgres() and _sqlite_inside_app(sqlite_path()):
+        raise RuntimeError("发布环境不能把数据库写在应用目录里，重新发布会覆盖这些文件")
 
 
 def connect_sqlite() -> sqlite3.Connection:
     global _sqlite
     if _sqlite is None:
-        path = sqlite_path()
+        path = prepare_sqlite_storage()
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(path, check_same_thread=False)
         conn.row_factory = sqlite3.Row

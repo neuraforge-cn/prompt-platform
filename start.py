@@ -219,6 +219,9 @@ class PrefixMiddleware:
 
 
 def main() -> None:
+    from app import db
+
+    db.prepare_sqlite_storage()
     from app.main import app
 
     port = int(os.environ.get("PORT") or "8000")
