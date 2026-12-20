@@ -31,7 +31,7 @@
           <td><a class="cell-title" href="/prompts/{{ item.id }}">{{ item.title }}</a></td>
           <td><span class="tag">{{ item.domain_name or "未分类" }}</span></td>
           <td class="num"><strong>{{ item.score }}</strong></td>
-          <td class="num">{{ item.score_parts.evaluation }}</td>
+          <td class="num">{% if item.evaluated %}{{ item.score_parts.evaluation }}{% else %}<span class="muted">未评测</span>{% endif %}</td>
           <td class="num">{{ item.score_parts.rating }}</td>
           <td class="num">{{ item.usage_count }}</td>
         </tr>

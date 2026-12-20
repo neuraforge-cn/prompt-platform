@@ -12,11 +12,13 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import db, evaluation, identity, library, llm, ranking
+from app.classify import reclassify_collected_prompts
 from app.collection import (
     start_network_probe,
     add_source,
     list_runs,
     list_sources,
+    sources_with_standby,
     run_collection,
     set_source_enabled,
 )
@@ -36,6 +38,12 @@ ROOT_TEMPLATES.env.globals["llm_ready"] = llm.llm_configured
 async def lifespan(_app: FastAPI):
     db.init_db()
     seed_if_empty()
+    try:
+        result = reclassify_collected_prompts()
+        if result.get("ran"):
+            logging.info("已按标题重新归类采集的提示词：检查 %s 条，调整 %s 条", result["checked"], result["changed"])
+    except Exception:
+        logging.exception("重新归类提示词失败，保留原有领域")
     start_scheduler()
     catch_up_if_needed()
     if not scheduler.scheduler_disabled():
@@ -99,9 +107,9 @@ def home(request: Request):
     runs = list_runs(5)
     stats = {
         "prompts": len(prompts),
-        "domains": len([d for d in domains if d["name"] != "未分类"]),
+        "domains": len(domains),
         "evaluated": sum(1 for value in latest.values() if value is not None),
-        "sources": len([s for s in list_sources() if int(s["enabled"]) == 1]),
+        "sources": len([s for s in sources_with_standby() if int(s["enabled"]) == 1 and not s["standby"]]),
     }
     return render(request, "home.html", stats=stats, ranked=ranked, runs=runs, domains=domains)
 
@@ -176,6 +184,8 @@ def prompt_detail(request: Request, prompt_id: int):
     versions = library.list_versions(prompt_id)
     history = evaluation.evaluation_history(prompt_id)
     cases = library.test_cases_for_prompt(prompt_id, prompt.get("domain_id"))
+    for case in cases:
+        case["scope"] = "prompt" if case.get("prompt_id") and int(case["prompt_id"]) == prompt_id else "domain"
     version_scores = []
     for version in versions:
         latest = evaluation.latest_evaluation(prompt_id, int(version["version"]))
@@ -434,6 +444,9 @@ def domain_add_case(domain_id: int, name: str = Form(...), input_text: str = For
 def rankings_page(request: Request, domain_id: str = ""):
     selected_domain = parse_optional_id(domain_id)
     ranked = ranked_library(selected_domain)[:50]
+    latest = evaluation.latest_scores_for_current_versions()
+    for item in ranked:
+        item["evaluated"] = latest.get(int(item["id"])) is not None
     return render(
         request,
         "rankings.html",
@@ -447,7 +460,14 @@ def rankings_page(request: Request, domain_id: str = ""):
 
 @app.get("/collect", response_class=HTMLResponse)
 def collect_page(request: Request):
-    return render(request, "collect.html", sources=list_sources(), runs=list_runs(20))
+    sources = sources_with_standby()
+    return render(
+        request,
+        "collect.html",
+        sources=sources,
+        runs=list_runs(20),
+        active_sources=len([s for s in sources if int(s["enabled"]) == 1 and not s["standby"]]),
+    )
 
 
 @app.post("/collect/run")
@@ -480,8 +500,14 @@ def source_create(
 
 
 @app.get("/evaluate", response_class=HTMLResponse)
-def evaluate_page(request: Request):
-    prompts = library.search_prompts()[:100]
+def evaluate_page(request: Request, q: str = "", domain_id: str = "", page: int = 1):
+    selected_domain = parse_optional_id(domain_id)
+    prompts = library.search_prompts(q=q, domain_id=selected_domain)
+    page = max(1, page)
+    size = 20
+    total = len(prompts)
+    pages = max(1, (total + size - 1) // size)
+    page = min(page, pages)
     recent = db.query(
         """
         SELECT e.*, p.title
@@ -491,15 +517,24 @@ def evaluate_page(request: Request):
         """
     )
     cfg = llm.llm_config()
+    filtered = bool(q or selected_domain)
     return render(
         request,
         "evaluate.html",
-        prompts=prompts,
+        prompts=prompts[(page - 1) * size : page * size],
         recent=recent,
         llm_configured=cfg["configured"],
         llm_model=cfg["model"],
         llm_base=cfg["base_url"],
         labels=evaluation.DIMENSION_LABELS,
+        domains=library.list_domains(),
+        q=q,
+        domain_id=selected_domain or "",
+        page=page,
+        pages=pages,
+        total=total,
+        filtered=filtered,
+        library_total=len(library.search_prompts()) if filtered else total,
     )
 
 

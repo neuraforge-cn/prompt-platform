@@ -2,6 +2,7 @@
 {% set nav = "evaluate" %}
 {% block title %}评测 · 提示词平台{% endblock %}
 {% block content %}
+{% set method_labels = {"llm": "大模型评测", "rule": "规则评测", "manual": "人工评分"} %}
 <div class="page-head">
   <div class="page-head-main">
     <h1>评测</h1>
@@ -15,9 +16,21 @@
   </div>
   <div class="page-actions"><span class="status {{ 'on' if llm_configured else 'partial' }}">{{ "大模型评测" if llm_configured else "规则评测" }}</span></div>
 </div>
+<form class="filter-bar" method="get" action="/evaluate">
+  <input type="search" name="q" value="{{ q }}" placeholder="搜索标题、正文、标签或来源" aria-label="关键词">
+  <label class="field"><span>领域</span>
+  <select name="domain_id">
+    <option value="">全部领域</option>
+    {% for domain in domains %}
+      <option value="{{ domain.id }}" {% if domain_id|string == domain.id|string %}selected{% endif %}>{{ domain.name }}</option>
+    {% endfor %}
+  </select></label>
+  <button type="submit">筛选</button>
+  {% if filtered %}<a class="button secondary" href="/evaluate">重置</a>{% endif %}
+</form>
 <div class="split">
   <section class="card flush">
-    <div class="card-head"><h2>选择提示词</h2><span class="extra">共 {{ prompts|length }} 条</span></div>
+    <div class="card-head"><h2>选择提示词</h2><span class="extra">{% if filtered %}符合条件 {{ total }} 条，库中共 {{ library_total }} 条{% else %}共 {{ total }} 条{% endif %}</span></div>
     <div class="table-wrap">
     <table>
       <thead><tr><th>标题</th><th>领域</th><th>版本</th></tr></thead>
@@ -29,17 +42,23 @@
           <td class="nowrap">v{{ prompt.current_version }}</td>
         </tr>
       {% else %}
-        <tr><td colspan="3"><div class="empty">还没有提示词。</div></td></tr>
+        <tr><td colspan="3"><div class="empty">{% if filtered %}没有符合条件的提示词。可以调整筛选条件或 <a href="/evaluate">重置筛选</a>。{% else %}还没有提示词。{% endif %}</div></td></tr>
       {% endfor %}
       </tbody>
     </table>
+    </div>
+    <div class="pager">
+      <span class="total">共 {{ total }} 条</span>
+      {% if page > 1 %}<a href="/evaluate?q={{ q|urlencode }}&domain_id={{ domain_id }}&page={{ page - 1 }}">上一页</a>{% else %}<span class="disabled">上一页</span>{% endif %}
+      <span class="current">{{ page }}</span><span class="muted">/ {{ pages }} 页</span>
+      {% if page < pages %}<a href="/evaluate?q={{ q|urlencode }}&domain_id={{ domain_id }}&page={{ page + 1 }}">下一页</a>{% else %}<span class="disabled">下一页</span>{% endif %}
     </div>
   </section>
   <section class="card">
     <div class="card-head"><h2>最近评测</h2></div>
     {% for item in recent %}
       <div class="list-item small">
-        <div class="list-meta"><a class="cell-title" href="/prompts/{{ item.prompt_id }}">{{ item.title }}</a><span class="tag blue">{{ item.overall }} 分</span><span class="muted">{{ item.method }} · v{{ item.version }}</span></div>
+        <div class="list-meta"><a class="cell-title" href="/prompts/{{ item.prompt_id }}">{{ item.title }}</a><span class="tag blue">{{ item.overall }} 分</span><span class="muted">{{ method_labels.get(item.method, item.method) }} · v{{ item.version }}</span></div>
         <p class="muted">{{ item.rationale }}</p>
       </div>
     {% else %}

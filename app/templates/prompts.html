@@ -44,7 +44,7 @@
     {% for item in items %}
       <tr>
         <td><span class="rank {{ 'top-1' if item.rank == 1 else ('top' if item.rank <= 3 else '') }}">{{ item.rank }}</span></td>
-        <td><a class="cell-title" href="/prompts/{{ item.id }}">{{ item.title }}</a>{% if item.tags %}<div class="cell-sub">{% for t in item.tags.replace('，', ',').split(',') if t.strip() %}<span class="tag">{{ t.strip() }}</span>{% endfor %}</div>{% endif %}</td>
+        <td><a class="cell-title" href="/prompts/{{ item.id }}">{{ item.title }}</a>{% set shown_tags = item.tags.replace('，', ',').split(',') | map('trim') | reject('equalto', '') | reject('equalto', item.domain_name or '未分类') | list %}{% if shown_tags %}<div class="cell-sub">{% for t in shown_tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>{% endif %}</td>
         <td><span class="tag">{{ item.domain_name or "未分类" }}</span></td>
         <td class="small">{{ item.source }}</td>
         <td class="nowrap">v{{ item.current_version }}</td>

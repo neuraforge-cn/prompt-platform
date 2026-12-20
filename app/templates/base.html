@@ -35,7 +35,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11.5 11 13.5 15.5 9"/><path d="M9 3h6l1 2h3v16H5V5h3z"/></svg>
           评测</a>
       </nav>
-      <p class="note">每日任务按北京时间 03:00 运行。未配置大模型密钥时，评测和改写使用本地规则。</p>
+      <p class="note">每日任务按北京时间 03:00 运行。{% if llm_ready() %}已配置大模型密钥，评测和改写优先使用大模型，失败时改用本地规则。{% else %}未配置大模型密钥，评测和改写使用本地规则。{% endif %}</p>
     </aside>
     <div class="workspace">
       <div class="topbar">

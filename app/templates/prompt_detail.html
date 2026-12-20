@@ -41,7 +41,7 @@
         <select name="test_case_id" aria-label="测试用例">
           <option value="">不指定测试用例</option>
           {% for case in cases %}
-            <option value="{{ case.id }}">{{ case.name }}</option>
+            <option value="{{ case.id }}">{{ case.name }}{{ "（领域用例）" if case.scope == "domain" else "" }}</option>
           {% endfor %}
         </select>
         <input type="hidden" name="mode" value="auto">
@@ -139,8 +139,9 @@
     </section>
     <section class="card">
       <div class="card-head"><h2>测试用例</h2><span class="extra">共 {{ cases|length }} 个</span></div>
+      <p class="small muted">包含本提示词的用例，以及所属领域「{{ prompt.domain_name or "未分类" }}」的领域用例。领域用例适用于该领域的所有提示词。</p>
       {% for case in cases %}
-        <div class="list-item small"><p><strong>{{ case.name }}</strong></p><p>{{ case.input_text }}</p><p class="muted">{{ case.expected_notes }}</p></div>
+        <div class="list-item small"><p><strong>{{ case.name }}</strong> <span class="tag">{{ ("领域用例 · " ~ (prompt.domain_name or "未分类")) if case.scope == "domain" else "本提示词用例" }}</span></p><p>{{ case.input_text }}</p><p class="muted">{{ case.expected_notes }}</p></div>
       {% else %}
         <div class="empty plain">还没有可用的测试用例。</div>
       {% endfor %}

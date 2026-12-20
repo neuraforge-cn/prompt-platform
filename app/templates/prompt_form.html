@@ -6,7 +6,7 @@
   <div class="page-head-main">
     <p class="breadcrumb"><a href="/prompts">提示词库</a>{% if prompt %}<span class="sep">/</span><a href="/prompts/{{ prompt.id }}">{{ prompt.title }}</a>{% endif %}<span class="sep">/</span><span>{{ "编辑" if prompt else "新增" }}</span></p>
     <h1>{{ "编辑提示词" if prompt else "新增提示词" }}</h1>
-    <p class="lead">保存后会写入提示词库。编辑时如果标题或正文变化，会自动留下一个新版本。</p>
+    <p class="lead">{% if prompt %}保存后会更新提示词库。如果标题或正文变化，会自动留下一个新版本。{% else %}保存后会写入提示词库，领域默认为「通用」，可以改选其他领域。{% endif %}</p>
   </div>
 </div>
 <form class="card form-card" method="post" action="{{ '/prompts/' ~ prompt.id ~ '/edit' if prompt else '/prompts/new' }}">
@@ -20,8 +20,9 @@
     <div>
       <label for="f-domain">领域</label>
       <select id="f-domain" name="domain_id" required class="full">
+        {% set default_domain = prompt.domain_id if prompt else (domains | selectattr('name', 'equalto', '通用') | map(attribute='id') | list | first) %}
         {% for domain in domains %}
-          <option value="{{ domain.id }}" {% if prompt and prompt.domain_id == domain.id %}selected{% endif %}>{{ domain.name }}</option>
+          <option value="{{ domain.id }}" {% if default_domain == domain.id %}selected{% endif %}>{{ domain.name }}</option>
         {% endfor %}
       </select>
     </div>

@@ -2,6 +2,7 @@
 {% set nav = "home" %}
 {% block title %}总览 · 提示词平台{% endblock %}
 {% block content %}
+{% set trigger_labels = {"scheduled": "定时采集", "catchup": "启动补采", "manual": "手动采集"} %}
 {% set status_labels = {"success": "成功", "partial": "部分失败", "failed": "失败", "running": "进行中", "busy": "忙碌"} %}
 <div class="page-head">
   <div class="page-head-main">
@@ -15,9 +16,9 @@
 </div>
 <div class="grid stats">
   <div class="card stat"><div class="label">提示词</div><div class="value">{{ stats.prompts }}</div></div>
-  <div class="card stat"><div class="label">领域</div><div class="value">{{ stats.domains }}</div></div>
+  <div class="card stat"><div class="label">领域（含未分类）</div><div class="value">{{ stats.domains }}</div></div>
   <div class="card stat"><div class="label">已评测</div><div class="value">{{ stats.evaluated }}</div></div>
-  <div class="card stat"><div class="label">启用中的来源</div><div class="value">{{ stats.sources }}</div></div>
+  <div class="card stat"><div class="label">参与采集的来源</div><div class="value">{{ stats.sources }}</div></div>
 </div>
 <div class="split">
   <section class="card flush">
@@ -49,7 +50,7 @@
       <div class="run-item">
         <div class="list-meta small">
           <span class="status {{ run.status }}">{{ status_labels.get(run.status, run.status) }}</span>
-          <span class="muted">{{ run.trigger }}</span>
+          <span class="muted">{{ trigger_labels.get(run.trigger, run.trigger) }}</span>
           <span class="muted">{{ run.started_at|shanghai }}</span>
         </div>
         <div class="run-stats">

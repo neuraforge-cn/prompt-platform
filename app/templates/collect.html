@@ -2,11 +2,12 @@
 {% set nav = "collect" %}
 {% block title %}每日采集 · 提示词平台{% endblock %}
 {% block content %}
+{% set trigger_labels = {"scheduled": "定时采集", "catchup": "启动补采", "manual": "手动采集"} %}
 {% set status_labels = {"success": "成功", "partial": "部分失败", "failed": "失败", "running": "进行中", "busy": "忙碌"} %}
 <div class="page-head">
   <div class="page-head-main">
     <h1>每日采集</h1>
-    <p class="lead">每天北京时间 03:00 自动采集已启用的公开来源，并按关键词刷新各领域词库。某个来源失败时会记入日志，其余来源继续。也可以现在手动采集。</p>
+    <p class="lead">每天北京时间 03:00 自动采集已启用的公开来源，并按标题关键词归类新采集的提示词。某个来源失败时会记入日志，其余来源继续。也可以现在手动采集。</p>
   </div>
   <div class="page-actions">
     <form method="post" action="/collect/run">
@@ -18,7 +19,7 @@
   <section class="card flush">
     <div class="card-head">
       <h2>采集来源</h2>
-      <span class="extra">共 {{ sources|length }} 个，启用 {{ sources|selectattr('enabled')|list|length }} 个</span>
+      <span class="extra">共 {{ sources|length }} 个，启用 {{ sources|selectattr('enabled')|list|length }} 个{% if sources|selectattr('standby')|list %}，其中 {{ sources|selectattr('standby')|list|length }} 个为备用镜像{% endif %}</span>
     </div>
     <div class="table-wrap">
     <table>
@@ -30,6 +31,7 @@
             <strong>{{ source.name }}</strong>
             <div class="small source-url"><a href="{{ source.url }}">{{ source.url }}</a></div>
             <div class="muted small">{{ source.license_note }}</div>
+            {% if source.standby %}<div class="muted small">备用镜像：与英文主来源内容相同。主来源启用时不单独采集，只在主来源的原地址和 GitHub API 都读取失败时作为备用地址使用；停用主来源后才会单独采集。</div>{% endif %}
           </td>
           <td><span class="tag">{{ source.source_type }}</span></td>
           <td><span class="status {{ 'on' if source.enabled else 'off' }}">{{ "启用" if source.enabled else "停用" }}</span></td>
@@ -74,7 +76,7 @@
     <div class="log-list">
     {% for run in runs %}
       <details class="log" {% if loop.first %}open{% endif %}>
-        <summary><span class="log-time">{{ run.started_at|shanghai }}</span><span class="muted">{{ run.trigger }}</span><span class="status {{ run.status }}">{{ status_labels.get(run.status, run.status) }}</span><span class="log-added">新增 {{ run.added }}</span></summary>
+        <summary><span class="log-time">{{ run.started_at|shanghai }}</span><span class="muted">{{ trigger_labels.get(run.trigger, run.trigger) }}</span><span class="status {{ run.status }}">{{ status_labels.get(run.status, run.status) }}</span><span class="log-added">新增 {{ run.added }}</span></summary>
         <div class="pre small">{{ run.log_text }}</div>
       </details>
     {% else %}

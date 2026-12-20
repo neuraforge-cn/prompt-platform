@@ -120,6 +120,30 @@ def list_sources() -> list[dict]:
     return db.query("SELECT * FROM sources ORDER BY id")
 
 
+PRIMARY_EN_PROMPTS = "https://raw.githubusercontent.com/f/awesome-chatgpt-prompts/main/prompts.csv"
+
+
+def is_standby_mirror(source: dict, enabled_sources: list[dict]) -> bool:
+    """Hugging Face 镜像与英文主来源内容相同。主来源启用时镜像只作备用地址，不单独采集。"""
+    if (source.get("url") or "").strip() != HF_PROMPTS_MIRROR:
+        return False
+    return any(
+        (row.get("url") or "").strip() == PRIMARY_EN_PROMPTS and int(row["enabled"]) == 1
+        for row in enabled_sources
+    )
+
+
+def sources_with_standby() -> list[dict]:
+    rows = list_sources()
+    enabled = [row for row in rows if int(row["enabled"]) == 1]
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["standby"] = int(row["enabled"]) == 1 and is_standby_mirror(row, enabled)
+        result.append(item)
+    return result
+
+
 def set_source_enabled(source_id: int, enabled: bool) -> None:
     db.execute("UPDATE sources SET enabled = ? WHERE id = ?", (1 if enabled else 0, source_id))
 
@@ -950,7 +974,16 @@ def run_collection(trigger: str, fetcher=None) -> dict:
     logs = ["采集开始"]
     added = updated = skipped = failed = 0
     try:
-        sources = [row for row in list_sources() if int(row["enabled"]) == 1]
+        enabled = [row for row in list_sources() if int(row["enabled"]) == 1]
+        sources = []
+        for row in enabled:
+            if is_standby_mirror(row, enabled):
+                logs.append(
+                    f"跳过来源：{row['name']}：备用镜像，Awesome ChatGPT Prompts（英文，CC0）已启用，"
+                    "该镜像只在原地址和 GitHub API 都读取失败时作为备用地址使用"
+                )
+                continue
+            sources.append(row)
         if not sources:
             logs.append("没有启用的来源")
         fetch = fetcher or fetch_source_text
