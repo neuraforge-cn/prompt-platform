@@ -133,42 +133,6 @@ def load_external_env(path: str | None = None) -> dict:
 load_external_env()
 
 
-VIEWER_SCRIPT = """<script data-service-viewer>
-(function () {
-  function isMobile() {
-    var ua = navigator.userAgent || "";
-    if (/Android|webOS|iPhone|iPod|iPad|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua)) return true;
-    return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-  }
-  if (isMobile() || window.self !== window.top) return;
-  var src = location.href;
-  var style = document.createElement("style");
-  style.textContent = "html,body{margin:0;height:100%;background:#12181f}.viewer{height:100vh;height:100dvh;display:grid;grid-template-columns:56px minmax(0,1fr);background:#12181f}.viewer-rail{display:flex;justify-content:center;padding-top:12px}.home{width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:#f3eee6;cursor:pointer;display:grid;place-items:center}.home:hover{background:#f3eee61f}.home svg{width:22px;height:22px}.frame{width:100%;height:100%;border:0;background:#fff}";
-  var viewer = document.createElement("div");
-  viewer.className = "viewer";
-  var rail = document.createElement("aside");
-  rail.className = "viewer-rail";
-  var home = document.createElement("button");
-  home.className = "home";
-  home.type = "button";
-  home.setAttribute("aria-label", "返回首页");
-  home.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5" fill="none" stroke="currentColor" stroke-width="1.8"></path><path d="M7 10.5V20h10v-9.5" fill="none" stroke="currentColor" stroke-width="1.8"></path></svg>';
-  home.addEventListener("click", function () { location.href = "/"; });
-  var frame = document.createElement("iframe");
-  frame.className = "frame";
-  frame.src = src;
-  frame.title = "提示词平台";
-  rail.appendChild(home);
-  viewer.appendChild(rail);
-  viewer.appendChild(frame);
-  document.head.innerHTML = "";
-  document.head.appendChild(style);
-  document.body.innerHTML = "";
-  document.body.appendChild(viewer);
-  document.title = "提示词平台";
-})();
-</script>"""
-
 PREFIX = (os.environ.get("APP_ROOT_PATH") or "/s/prompt-platform").rstrip("/")
 
 
@@ -180,10 +144,6 @@ def _rewrite_html(body: bytes, prefix: str) -> bytes:
     doubled = prefix + prefix
     text = text.replace(doubled + "/", prefix + "/")
     text = text.replace(f'"{doubled}"', f'"{prefix}"')
-    if "</body>" in text and "data-service-viewer" not in text:
-        text = text.replace("</body>", VIEWER_SCRIPT + "</body>", 1)
-    elif "data-service-viewer" not in text:
-        text += VIEWER_SCRIPT
     return text.encode("utf-8")
 
 
