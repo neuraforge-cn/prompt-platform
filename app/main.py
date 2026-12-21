@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections import Counter
 from contextlib import asynccontextmanager
@@ -9,11 +10,11 @@ from datetime import timedelta
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app import db, evaluation, identity, library, llm, ranking, recommend
+from app import db, evaluation, identity, library, llm, mcp, ranking, recommend
 from app.classify import reclassify_collected_prompts
 from app.collection import (
     start_network_probe,
@@ -61,7 +62,7 @@ app.mount("/static", StaticFiles(directory=str(__import__("pathlib").Path(__file
 @app.middleware("http")
 async def require_signed_in_viewer(request: Request, call_next):
     path = request.url.path
-    if path == "/health" or path.startswith("/static/"):
+    if path == "/health" or path == "/mcp" or path.startswith("/mcp/") or path.startswith("/static/"):
         return await call_next(request)
     viewer = identity.verify_viewer(request.headers)
     if viewer is None:
@@ -602,6 +603,23 @@ def evaluate_page(request: Request, q: str = "", domain_id: str = "", page: int 
         pending=len(library_prompts) - evaluated,
         coverage=(round(100 * evaluated / len(library_prompts), 1) if library_prompts else 0),
     )
+
+
+@app.post("/mcp")
+async def mcp_endpoint(request: Request):
+    raw = (await request.body()).decode("utf-8")
+    status, body = mcp.handle_body(raw)
+    if body is None:
+        return Response(status_code=status)
+    accept = request.headers.get("accept", "")
+    if "text/event-stream" in accept and "application/json" not in accept:
+        data = json.dumps(body, ensure_ascii=False)
+        return Response(
+            f"event: message\ndata: {data}\n\n",
+            status_code=status,
+            media_type="text/event-stream",
+        )
+    return JSONResponse(body, status_code=status)
 
 
 @app.get("/health")
