@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app import db, evaluation, identity, library, llm, ranking
+from app import db, evaluation, identity, library, llm, ranking, recommend
 from app.classify import reclassify_collected_prompts
 from app.collection import (
     start_network_probe,
@@ -160,6 +160,40 @@ def prompt_list(request: Request, q: str = "", domain_id: str = "", tag: str = "
         pages=pages,
         total=total,
     )
+
+
+def _recommend_page(request: Request, scene: str = "", domain_id: str = "", err: str = ""):
+    selected_domain = parse_optional_id(domain_id)
+    result = {"items": [], "method": "", "guessed_domain": "", "tokens": []}
+    if scene.strip() and not err:
+        try:
+            result = recommend.recommend_for_scene(scene, selected_domain)
+        except ValueError as exc:
+            err = str(exc)
+    return render(
+        request,
+        "recommend.html",
+        scene=scene,
+        domain_id=selected_domain or "",
+        domains=library.list_domains(),
+        items=result["items"],
+        method=result["method"],
+        guessed_domain=result["guessed_domain"],
+        tokens=result["tokens"],
+        searched=bool(scene.strip()),
+        err=err or request.query_params.get("err", ""),
+    )
+
+
+@app.get("/recommend", response_class=HTMLResponse)
+def recommend_page(request: Request, scene: str = "", domain_id: str = ""):
+    return _recommend_page(request, scene, domain_id)
+
+
+@app.post("/recommend", response_class=HTMLResponse)
+def recommend_submit(request: Request, scene: str = Form(""), domain_id: str = Form("")):
+    err = "" if scene.strip() else "请填写场景内容"
+    return _recommend_page(request, scene, domain_id, err=err)
 
 
 @app.get("/prompts/new", response_class=HTMLResponse)

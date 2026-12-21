@@ -4,6 +4,7 @@
 {% block heading %}总览{% endblock %}
 {% block subtitle %}今日新增 {{ trend.values()|list|last }} 条 · {{ stats.sources }} 个采集来源已启用{% endblock %}
 {% block actions %}
+  <a class="button secondary" href="/recommend">场景推荐</a>
   <a class="button secondary" href="/collect">每日采集</a>
   <a class="button secondary" href="/evaluate">进入评测</a>
 {% endblock %}

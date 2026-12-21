@@ -1,0 +1,56 @@
+{% extends "workbench.html" %}
+{% set nav = "recommend" %}
+{% block title %}场景推荐 · 提示词平台{% endblock %}
+{% block heading %}场景推荐{% endblock %}
+{% block subtitle %}描述你要完成的任务或使用场景，系统会从提示词库中检索并推荐更匹配的条目。{% if llm_ready() %}已配置大模型时，会在本地召回后再重排。{% else %}当前使用本地匹配。{% endif %}{% endblock %}
+{% block panels %}
+<form class="card scene-form" method="post" action="/recommend" data-busy="检索中…">
+  <label for="scene">场景内容 <span class="muted" data-scene-count></span></label>
+  <textarea id="scene" name="scene" required data-count="[data-scene-count]" placeholder="例如：我要核对一笔企业贷款申请材料是否齐全，并找出前后不一致的地方。">{{ scene }}</textarea>
+  <div class="scene-actions">
+    <label class="field"><span>限定领域</span>
+      <select name="domain_id" aria-label="领域">
+        <option value="">全部领域</option>
+        {% for domain in domains %}
+          <option value="{{ domain.id }}" {% if domain_id|string == domain.id|string %}selected{% endif %}>{{ domain.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">检索推荐</button>
+  </div>
+</form>
+{% if searched %}
+<section class="card flush">
+  <div class="card-head">
+    <h2>推荐结果 <span class="extra">共 {{ items|length }} 条{% if guessed_domain %} · 场景更接近「{{ guessed_domain }}」{% endif %}</span></h2>
+    <span class="status {{ 'on' if method == 'llm' else 'partial' }}">{{ "大模型重排" if method == "llm" else "本地匹配" }}</span>
+  </div>
+  <div class="recommend-list">
+    {% for item in items %}
+      <article class="recommend-item">
+        <div class="card-head">
+          <div>
+            <span class="rank {{ 'top-1' if item.rank == 1 else ('top' if item.rank <= 3 else '') }}">{{ item.rank }}</span>
+            <a class="cell-title" href="/prompts/{{ item.id }}">{{ item.title }}</a>
+          </div>
+          <span class="extra">匹配 {{ item.match }} · 综合 {{ item.score }}</span>
+        </div>
+        <p class="meta-line">
+          <span class="tag">{{ item.domain_name or "未分类" }}</span>
+          <span class="muted">v{{ item.current_version }} · {{ item.source }}</span>
+        </p>
+        {% if item.reasons %}<p class="small muted">{{ item.reasons|join("；") }}</p>{% endif %}
+        <div class="pre small" id="rec-{{ item.id }}">{{ item.content }}</div>
+        <div class="page-actions">
+          <button hidden class="secondary small-btn" data-copy-from="#rec-{{ item.id }}">复制正文</button>
+          <a class="button secondary small-btn" href="/prompts/{{ item.id }}">查看详情</a>
+        </div>
+      </article>
+    {% else %}
+      <div class="empty">没有找到足够相关的提示词。可以换一种场景描述，或取消领域限制后再试。</div>
+    {% endfor %}
+  </div>
+</section>
+<p class="small muted formula-note">本地匹配分 = 标题命中 × 8 + 标签命中 × 5 + 领域命中 × 4 + 正文命中 × 2 + 领域相关 × 3。同分时再比较综合分。</p>
+{% endif %}
+{% endblock %}

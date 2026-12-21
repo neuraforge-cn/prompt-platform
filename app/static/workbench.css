@@ -110,6 +110,13 @@
 .formula-box .formula { margin-top: 12px; }
 .source-form { padding: 0 20px 20px; }
 .card-head input[type="search"] { min-width: 220px; }
+.scene-form textarea { min-height: 160px; }
+.scene-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-top: 14px; }
+.scene-actions .field { margin: 0; min-width: 180px; }
+.recommend-list { display: grid; gap: 0; }
+.recommend-item { padding: 16px 20px; border-top: 1px solid var(--line); }
+.recommend-item .pre { margin: 10px 0; max-height: 160px; overflow: auto; }
+.formula-note { margin: 12px 0 0; }
 @media (max-width: 1340px) {
   .query { grid-template-columns: 2fr 1fr 1fr; }
   .query.compact { grid-template-columns: minmax(0, 1fr) minmax(160px, 1fr) auto; }
