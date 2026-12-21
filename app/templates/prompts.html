@@ -1,18 +1,16 @@
-{% extends "base.html" %}
+{% extends "workbench.html" %}
 {% set nav = "prompts" %}
 {% block title %}提示词库 · 提示词平台{% endblock %}
-{% block content %}
-{% set filtered = q or domain_id or tag or source %}
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>提示词库</h1>
-    <p class="lead">可按关键词、领域、标签和来源筛选。列表中的名次和分数按当前筛选结果计算。</p>
-  </div>
-  <div class="page-actions">
-    <a class="button" href="/prompts/new">新增提示词</a>
-  </div>
-</div>
-<form class="filter-bar" method="get" action="/prompts">
+{% block scripts %}<script type="module" src="/static/library.js"></script>{% endblock %}
+{% block heading %}提示词库{% endblock %}
+{% block subtitle %}名次按筛选结果计算，评测分仅显示当前版本。{% endblock %}
+{% block panels %}
+{% set filtered = q or domain_id or tag or source or state %}
+{% macro link(number, mode) -%}
+/prompts?{{ dict(q=q, domain_id=domain_id, tag=tag, source=source, state=state, page=number, view=mode)|urlencode }}
+{%- endmacro %}
+<form class="card query" method="get" action="/prompts">
+  <input type="hidden" name="view" value="{{ view }}">
   <input type="search" name="q" value="{{ q }}" placeholder="搜索标题、正文、标签或来源" aria-label="关键词">
   <label class="field"><span>领域</span>
   <select name="domain_id">
@@ -21,7 +19,7 @@
       <option value="{{ domain.id }}" {% if domain_id|string == domain.id|string %}selected{% endif %}>{{ domain.name }}</option>
     {% endfor %}
   </select></label>
-  <input type="text" name="tag" value="{{ tag }}" placeholder="标签" aria-label="标签" style="width:140px">
+  <input type="text" name="tag" value="{{ tag }}" placeholder="输入标签" aria-label="标签">
   <label class="field"><span>来源</span>
   <select name="source">
     <option value="">全部来源</option>
@@ -29,39 +27,63 @@
       <option value="{{ item }}" {% if source == item %}selected{% endif %}>{{ item }}</option>
     {% endfor %}
   </select></label>
-  <button type="submit">筛选</button>
-  {% if filtered %}<a class="button secondary" href="/prompts">重置</a>{% endif %}
+  <select name="state" aria-label="当前版本评测状态">
+    <option value="">全部评测状态</option>
+    <option value="done" {% if state == 'done' %}selected{% endif %}>已评测</option>
+    <option value="pending" {% if state == 'pending' %}selected{% endif %}>待评测</option>
+  </select>
+  <div class="page-actions"><button type="submit">筛选</button>
+    <a class="button secondary" href="/prompts?view={{ view }}">重置</a></div>
 </form>
-<div class="card flush">
+<div class="card flush results {{ view }}">
   <div class="card-head">
-    <h2>提示词列表</h2>
-    <span class="extra">共 {{ total }} 条</span>
+    <h2>{{ "筛选结果" if filtered else "全部提示词" }} <span class="extra">共 {{ total }} 条</span></h2>
+    <div class="modes">
+      {% for mode, label in [('list', '列表'), ('cards', '卡片')] %}
+        <a href="{{ link(page, mode) }}" {% if view == mode %}aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </div>
   </div>
   <div class="table-wrap">
   <table>
-    <thead><tr><th class="col-rank">名次</th><th>标题</th><th>领域</th><th>来源</th><th>版本</th><th class="num">分数</th><th>更新</th></tr></thead>
+    <thead><tr><th class="col-rank">名次</th><th>标题</th><th>领域</th><th>来源</th><th>版本</th><th>评测分</th><th class="num">综合分</th><th>更新</th><th>操作</th></tr></thead>
     <tbody>
     {% for item in items %}
       <tr>
         <td><span class="rank {{ 'top-1' if item.rank == 1 else ('top' if item.rank <= 3 else '') }}">{{ item.rank }}</span></td>
         <td><a class="cell-title" href="/prompts/{{ item.id }}">{{ item.title }}</a>{% set shown_tags = item.tags.replace('，', ',').split(',') | map('trim') | reject('equalto', '') | reject('equalto', item.domain_name or '未分类') | list %}{% if shown_tags %}<div class="cell-sub">{% for t in shown_tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>{% endif %}</td>
         <td><span class="tag">{{ item.domain_name or "未分类" }}</span></td>
-        <td class="small">{{ item.source }}</td>
+        <td class="small source">{{ item.source }}</td>
         <td class="nowrap">v{{ item.current_version }}</td>
-        <td class="num">{{ item.score }}</td>
+        {% set evaluation = latest.get(item.id) %}
+        <td data-label="评测"><span class="tag {{ 'blue' if evaluation is not none }}">{{ evaluation if evaluation is not none else '待评测' }}</span></td>
+        <td data-label="综合" class="num">{{ item.score }}</td>
         <td class="small nowrap muted">{{ item.updated_at|shanghai }}</td>
+        <td class="tools">
+          <template>{{ item.content }}</template>
+          <button hidden class="secondary small-btn" data-preview>预览</button>
+          <button hidden class="secondary small-btn" data-copy>复制</button>
+        </td>
       </tr>
     {% else %}
-      <tr><td colspan="7"><div class="empty">没有符合条件的提示词。{% if filtered %} 可以调整筛选条件或 <a href="/prompts">重置筛选</a>。{% endif %}</div></td></tr>
+      <tr><td colspan="9"><div class="empty">没有符合条件的提示词。{% if filtered %} 可以调整筛选条件或 <a href="/prompts?view={{ view }}">重置筛选</a>。{% endif %}</div></td></tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
   <div class="pager">
     <span class="total">共 {{ total }} 条</span>
-    {% if page > 1 %}<a href="/prompts?q={{ q }}&domain_id={{ domain_id }}&tag={{ tag }}&source={{ source }}&page={{ page - 1 }}">上一页</a>{% else %}<span class="disabled">上一页</span>{% endif %}
+    {% if page > 1 %}<a href="{{ link(page - 1, view) }}">上一页</a>{% else %}<span class="disabled">上一页</span>{% endif %}
     <span class="current">{{ page }}</span><span class="muted">/ {{ pages }} 页</span>
-    {% if page < pages %}<a href="/prompts?q={{ q }}&domain_id={{ domain_id }}&tag={{ tag }}&source={{ source }}&page={{ page + 1 }}">下一页</a>{% else %}<span class="disabled">下一页</span>{% endif %}
+    {% if page < pages %}<a href="{{ link(page + 1, view) }}">下一页</a>{% else %}<span class="disabled">下一页</span>{% endif %}
   </div>
 </div>
+<dialog class="preview" aria-labelledby="preview-title">
+  <div class="card-head"><h2 id="preview-title"></h2><form method="dialog"><button class="secondary">关闭</button></form></div>
+  <p class="muted"></p>
+  <div class="page-actions"><button data-copy>复制正文</button><a class="button secondary">完整详情 →</a></div>
+  <pre></pre>
+  <output role="status"></output>
+</dialog>
+<output class="copy-note" role="status"></output>
 {% endblock %}

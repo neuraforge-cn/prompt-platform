@@ -1,19 +1,20 @@
-{% extends "base.html" %}
+{% extends "workbench.html" %}
 {% set nav = "prompts" %}
 {% block title %}{{ "编辑提示词" if prompt else "新增提示词" }} · 提示词平台{% endblock %}
-{% block content %}
-<div class="page-head">
-  <div class="page-head-main">
-    <p class="breadcrumb"><a href="/prompts">提示词库</a>{% if prompt %}<span class="sep">/</span><a href="/prompts/{{ prompt.id }}">{{ prompt.title }}</a>{% endif %}<span class="sep">/</span><span>{{ "编辑" if prompt else "新增" }}</span></p>
-    <h1>{{ "编辑提示词" if prompt else "新增提示词" }}</h1>
-    <p class="lead">{% if prompt %}保存后会更新提示词库。如果标题或正文变化，会自动留下一个新版本。{% else %}保存后会写入提示词库，领域默认为「通用」，可以改选其他领域。{% endif %}</p>
-  </div>
-</div>
-<form class="card form-card" method="post" action="{{ '/prompts/' ~ prompt.id ~ '/edit' if prompt else '/prompts/new' }}">
-  <label for="f-title">标题</label>
-  <input id="f-title" name="title" required value="{{ prompt.title if prompt else '' }}" class="full">
-  <label for="f-content">正文</label>
-  <textarea id="f-content" name="content" required style="min-height:220px">{{ prompt.content if prompt else '' }}</textarea>
+{% block crumb %}
+<p class="breadcrumb"><a href="/prompts">提示词库</a>{% if prompt %}<span class="sep">/</span><a href="/prompts/{{ prompt.id }}">{{ prompt.title }}</a>{% endif %}<span class="sep">/</span><span>{{ "编辑" if prompt else "新增" }}</span></p>
+{% endblock %}
+{% block heading %}{{ "编辑提示词" if prompt else "新增提示词" }}{% endblock %}
+{% block subtitle %}{% if prompt %}保存后会更新提示词库。如果标题或正文变化，会自动留下一个新版本。{% else %}保存后会写入提示词库，领域默认为「通用」，可以改选其他领域。{% endif %}{% endblock %}
+{% block primary %}
+  <a class="button secondary" href="{{ '/prompts/' ~ prompt.id if prompt else '/prompts' }}">返回</a>
+{% endblock %}
+{% block panels %}
+<form class="card form-card editor" method="post" action="{{ '/prompts/' ~ prompt.id ~ '/edit' if prompt else '/prompts/new' }}" data-unsaved>
+  <label for="f-title">标题 <span class="muted" data-title-count></span></label>
+  <input id="f-title" name="title" required value="{{ prompt.title if prompt else '' }}" class="full" data-count="[data-title-count]">
+  <label for="f-content">正文 <span class="muted" data-content-count></span></label>
+  <textarea id="f-content" name="content" required data-count="[data-content-count]">{{ prompt.content if prompt else '' }}</textarea>
   <label for="f-tags">标签</label>
   <input id="f-tags" name="tags" value="{{ prompt.tags if prompt else '' }}" placeholder="用逗号分隔" class="full">
   <div class="form-grid">

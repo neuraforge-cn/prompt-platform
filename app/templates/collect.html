@@ -1,19 +1,22 @@
-{% extends "base.html" %}
+{% extends "workbench.html" %}
 {% set nav = "collect" %}
 {% block title %}每日采集 · 提示词平台{% endblock %}
-{% block content %}
+{% block heading %}每日采集{% endblock %}
+{% block subtitle %}每天北京时间 03:00 自动采集已启用的公开来源，并按标题关键词归类新采集的提示词。某个来源失败时会记入日志，其余来源继续。也可以现在手动采集。{% endblock %}
+{% block actions %}
+  <form method="post" action="/collect/run" data-busy="采集中…">
+    <button type="submit">立即采集</button>
+  </form>
+{% endblock %}
+{% block panels %}
 {% set trigger_labels = {"scheduled": "定时采集", "catchup": "启动补采", "manual": "手动采集"} %}
 {% set status_labels = {"success": "成功", "partial": "部分失败", "failed": "失败", "running": "进行中", "busy": "忙碌"} %}
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>每日采集</h1>
-    <p class="lead">每天北京时间 03:00 自动采集已启用的公开来源，并按标题关键词归类新采集的提示词。某个来源失败时会记入日志，其余来源继续。也可以现在手动采集。</p>
-  </div>
-  <div class="page-actions">
-    <form method="post" action="/collect/run">
-      <button type="submit">立即采集</button>
-    </form>
-  </div>
+{% set last = runs[0] if runs else none %}
+<div class="grid stats">
+  <div class="card stat"><span class="label">启用中的来源</span><strong class="value">{{ active_sources }}</strong></div>
+  <div class="card stat"><span class="label">最近新增</span><strong class="value">{{ last.added if last else 0 }}</strong></div>
+  <div class="card stat"><span class="label">最近更新</span><strong class="value">{{ last.updated if last else 0 }}</strong></div>
+  <div class="card stat"><span class="label">最近失败来源</span><strong class="value">{{ last.failed_sources if last else 0 }}</strong></div>
 </div>
 <div class="split">
   <section class="card flush">
@@ -48,7 +51,7 @@
       </tbody>
     </table>
     </div>
-    <div style="padding: 0 20px 20px">
+    <div class="source-form">
     <h2 class="section-gap">添加来源</h2>
     <form method="post" action="/sources">
       <label for="s-name">名称</label>
@@ -76,7 +79,7 @@
     <div class="log-list">
     {% for run in runs %}
       <details class="log" {% if loop.first %}open{% endif %}>
-        <summary><span class="log-time">{{ run.started_at|shanghai }}</span><span class="muted">{{ trigger_labels.get(run.trigger, run.trigger) }}</span><span class="status {{ run.status }}">{{ status_labels.get(run.status, run.status) }}</span><span class="log-added">新增 {{ run.added }}</span></summary>
+        <summary><span class="log-time">{{ run.started_at|shanghai }}</span><span class="muted">{{ trigger_labels.get(run.trigger, run.trigger) }}</span><span class="status {{ run.status }}">{{ status_labels.get(run.status, run.status) }}</span><span class="log-added">新增 {{ run.added }} · 更新 {{ run.updated }} · 跳过 {{ run.skipped }}</span></summary>
         <div class="pre small">{{ run.log_text }}</div>
       </details>
     {% else %}

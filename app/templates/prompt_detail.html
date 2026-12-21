@@ -1,161 +1,165 @@
-{% extends "base.html" %}
+{% extends "workbench.html" %}
 {% set nav = "prompts" %}
 {% block title %}{{ prompt.title }} · 提示词平台{% endblock %}
-{% block content %}
-<div class="page-head">
-  <div class="page-head-main">
-    <p class="breadcrumb"><a href="/prompts">提示词库</a><span class="sep">/</span><span>提示词详情</span></p>
-    <h1>{{ prompt.title }}</h1>
-    <p class="meta-line">
-      <span class="pill blue">{{ prompt.domain_name or "未分类" }}</span>
-      <span>综合第 <strong>{{ overall_rank }}</strong> 名 · <strong>{{ scored.score }}</strong> 分</span>
-      <span class="dot">·</span>
-      <span>领域内第 <strong>{{ domain_rank }}</strong> 名</span>
-      <span class="dot">·</span>
-      <span>当前版本 v{{ prompt.current_version }}</span>
-    </p>
+{% block crumb %}<p class="breadcrumb"><a href="/prompts">提示词库</a><span class="sep">/</span><span>提示词详情</span></p>{% endblock %}
+{% block heading %}{{ prompt.title }}{% endblock %}
+{% block subtitle %}
+  <span class="pill blue">{{ prompt.domain_name or "未分类" }}</span>
+  综合第 {{ overall_rank }} 名 · {{ scored.score }} 分 · 领域内第 {{ domain_rank }} 名 · 当前版本 v{{ prompt.current_version }}
+{% endblock %}
+{% block actions %}
+  <form method="post" action="/prompts/{{ prompt.id }}/improve"><button type="submit">生成改进版本</button></form>
+  <a class="button secondary" href="/prompts/{{ prompt.id }}/edit">编辑</a>
+  <form method="post" action="/prompts/{{ prompt.id }}/use"><button class="secondary" type="submit">记录使用</button></form>
+  <form method="post" action="/prompts/{{ prompt.id }}/delete" onsubmit="return confirm('确定删除这条提示词？')"><button class="danger" type="submit">删除</button></form>
+{% endblock %}
+{% block panels %}
+{% set method_labels = {"llm": "大模型评测", "rule": "规则评测", "manual": "人工评分"} %}
+{% set current_eval = history | selectattr('version', 'equalto', prompt.current_version) | list | first %}
+<nav class="tabs" aria-label="详情分区">
+  <button type="button" data-tab="info" aria-selected="true">基本信息</button>
+  <button type="button" data-tab="eval">评测记录</button>
+  <button type="button" data-tab="versions">版本管理</button>
+  <button type="button" data-tab="cases">测试用例</button>
+  <button type="button" data-tab="rank">排名分析</button>
+</nav>
+<section class="card" data-panel="info">
+  <div class="card-head">
+    <h2>正文</h2>
+    <button hidden class="secondary small-btn" data-copy-from="#prompt-body">复制正文</button>
   </div>
-  <div class="page-actions actions">
-    <form method="post" action="/prompts/{{ prompt.id }}/improve"><button type="submit">生成改进版本</button></form>
-    <a class="button secondary" href="/prompts/{{ prompt.id }}/edit">编辑</a>
-    <form method="post" action="/prompts/{{ prompt.id }}/use"><button class="secondary" type="submit">记录使用</button></form>
-    <form method="post" action="/prompts/{{ prompt.id }}/delete" onsubmit="return confirm('确定删除这条提示词？')"><button class="danger" type="submit">删除</button></form>
-  </div>
-</div>
-<div class="split">
-  <div class="stack">
-    <section class="card">
-      <div class="card-head"><h2>正文</h2></div>
-      <div class="pre">{{ prompt.content }}</div>
-      <dl class="desc-list">
-        <dt>来源</dt><dd>{{ prompt.source }}</dd>
-        <dt>来源地址</dt><dd>{% if prompt.source_url.startswith("https://") or prompt.source_url.startswith("http://") %}<a href="{{ prompt.source_url.split('#')[0] }}">{{ prompt.source_url }}</a>{% elif prompt.source_url %}{{ prompt.source_url }}{% else %}—{% endif %}</dd>
-        <dt>许可</dt><dd>{{ prompt.license_note or "—" }}</dd>
-        <dt>标签</dt><dd>{% if prompt.tags %}{% for t in prompt.tags.replace('，', ',').split(',') if t.strip() %}<span class="tag">{{ t.strip() }}</span>{% endfor %}{% else %}—{% endif %}</dd>
-        <dt>时间</dt><dd class="muted">创建 {{ prompt.created_at|shanghai }} · 更新 {{ prompt.updated_at|shanghai }}</dd>
-      </dl>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>评测</h2></div>
-      <form method="post" action="/prompts/{{ prompt.id }}/evaluate" class="toolbar">
-        <select name="test_case_id" aria-label="测试用例">
-          <option value="">不指定测试用例</option>
-          {% for case in cases %}
-            <option value="{{ case.id }}">{{ case.name }}{{ "（领域用例）" if case.scope == "domain" else "" }}</option>
-          {% endfor %}
-        </select>
-        <input type="hidden" name="mode" value="auto">
-        <button type="submit">开始评测</button>
-      </form>
-      <p class="small muted">已配置大模型密钥时使用模型评测，否则使用规则评测。失败时自动回退到规则评测。</p>
-      <h2 class="section-gap">人工评分</h2>
-      <form method="post" action="/prompts/{{ prompt.id }}/evaluate/manual">
-        <div class="manual-grid">
-          {% for key, label in labels.items() %}
-            <label>{{ label }} <input type="number" name="{{ key }}" min="0" max="100" step="0.1" value="70"></label>
-          {% endfor %}
-        </div>
-        <label for="m-rationale">人工评语</label>
-        <input id="m-rationale" name="rationale" class="full" placeholder="可选">
-        <p><button class="secondary" type="submit">保存人工评分</button></p>
-      </form>
-      <h2 class="section-gap">评测历史</h2>
-      {% for item in history %}
-        <div class="list-item small">
-          <div class="list-meta"><span class="tag blue">{{ item.overall }} 分</span><span class="muted">{{ item.method }} · v{{ item.version }} · {{ item.created_at|shanghai }}</span></div>
-          <p class="muted">相关 {{ item.relevance }} / 准确 {{ item.accuracy }} / 完整 {{ item.completeness }} / 清晰 {{ item.clarity }} / 格式 {{ item.format_compliance }}</p>
-          <p>{{ item.rationale }}</p>
-        </div>
-      {% else %}
-        <div class="empty plain">还没有评测记录。</div>
-      {% endfor %}
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>版本与对比</h2></div>
-      <div class="table-wrap">
-      <table>
-        <thead><tr><th>版本</th><th>说明</th><th class="num">最近评测</th><th>时间</th><th></th></tr></thead>
-        <tbody>
-        {% for row in version_scores %}
-          <tr>
-            <td class="nowrap">v{{ row.version.version }}{% if row.version.version == prompt.current_version %} <span class="status on">当前</span>{% endif %}</td>
-            <td>{{ row.version.note }}</td>
-            <td class="num">{{ row.evaluation.overall if row.evaluation else "未评测" }}</td>
-            <td class="small nowrap muted">{{ row.version.created_at|shanghai }}</td>
-            <td class="nowrap">
-              {% if row.version.version != prompt.current_version %}
-              <form method="post" action="/prompts/{{ prompt.id }}/rollback">
-                <input type="hidden" name="version" value="{{ row.version.version }}">
-                <button class="secondary small-btn" type="submit">回滚到此版本</button>
-              </form>
-              {% endif %}
-            </td>
-          </tr>
+  <div class="pre" id="prompt-body">{{ prompt.content }}</div>
+  <dl class="desc-list">
+    <dt>来源</dt><dd>{{ prompt.source }}</dd>
+    <dt>来源地址</dt><dd>{% if prompt.source_url.startswith("https://") or prompt.source_url.startswith("http://") %}<a href="{{ prompt.source_url.split('#')[0] }}">{{ prompt.source_url }}</a>{% elif prompt.source_url %}{{ prompt.source_url }}{% else %}—{% endif %}</dd>
+    <dt>许可</dt><dd>{{ prompt.license_note or "—" }}</dd>
+    <dt>标签</dt><dd>{% if prompt.tags %}{% for t in prompt.tags.replace('，', ',').split(',') if t.strip() %}<span class="tag">{{ t.strip() }}</span>{% endfor %}{% else %}—{% endif %}</dd>
+    <dt>时间</dt><dd class="muted">创建 {{ prompt.created_at|shanghai }} · 更新 {{ prompt.updated_at|shanghai }}</dd>
+  </dl>
+  <form method="post" action="/prompts/{{ prompt.id }}/domain" class="toolbar domain-form">
+    <label>调整领域
+      <select name="domain_id" aria-label="领域">
+        {% for domain in domains %}
+          <option value="{{ domain.id }}" {% if prompt.domain_id == domain.id %}selected{% endif %}>{{ domain.name }}</option>
         {% endfor %}
-        </tbody>
-      </table>
-      </div>
-      <h2 class="section-gap">保存新版本</h2>
-      <form method="post" action="/prompts/{{ prompt.id }}/versions">
-        <label for="v-title">新版本标题</label>
-        <input id="v-title" name="title" value="{{ prompt.title }}" class="full">
-        <label for="v-content">新版本正文</label>
-        <textarea id="v-content" name="content">{{ prompt.content }}</textarea>
-        <label for="v-note">说明</label>
-        <input id="v-note" name="note" value="手工新版本" class="full">
-        <p><button type="submit">保存为新版本</button></p>
-      </form>
-    </section>
+      </select>
+    </label>
+    <button class="secondary" type="submit">保存领域</button>
+  </form>
+</section>
+<section class="card" data-panel="eval">
+  <div class="card-head">
+    <h2>当前版本评测</h2>
+    <span class="extra">{% if current_eval %}{{ current_eval.overall }} 分 · {{ method_labels.get(current_eval.method, current_eval.method) }}{% else %}当前版本待评测{% endif %}</span>
   </div>
-  <div class="stack">
-    <section class="card">
-      <div class="card-head"><h2>排名构成</h2></div>
-      <div class="score-big">{{ scored.score }}</div>
-      <ul class="score-parts">
-        <li><span class="muted">评测 × 40%</span><span class="bar"><i style="width: {{ scored.parts.evaluation }}%"></i></span><span class="v">{{ scored.parts.evaluation }}</span></li>
-        <li><span class="muted">用户评分 × 20%</span><span class="bar"><i style="width: {{ scored.parts.rating }}%"></i></span><span class="v">{{ scored.parts.rating }}</span></li>
-        <li><span class="muted">使用 × 15%</span><span class="bar"><i style="width: {{ scored.parts.usage }}%"></i></span><span class="v">{{ scored.parts.usage }}</span></li>
-        <li><span class="muted">新鲜度 × 15%</span><span class="bar"><i style="width: {{ scored.parts.recency }}%"></i></span><span class="v">{{ scored.parts.recency }}</span></li>
-        <li><span class="muted">来源质量 × 10%</span><span class="bar"><i style="width: {{ scored.parts.source }}%"></i></span><span class="v">{{ scored.parts.source }}</span></li>
-      </ul>
-      <p class="small muted">使用 {{ prompt.usage_count }} 次 · 评分 {{ prompt.rating_count }} 次</p>
-      <form method="post" action="/prompts/{{ prompt.id }}/rate" class="toolbar" style="margin-bottom:0">
-        <select name="stars" aria-label="星级">
-          {% for star in [5, 4, 3, 2, 1] %}<option value="{{ star }}">{{ star }} 星</option>{% endfor %}
-        </select>
-        <button class="secondary" type="submit">提交评分</button>
-      </form>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>调整领域</h2></div>
-      <form method="post" action="/prompts/{{ prompt.id }}/domain">
-        <select name="domain_id" class="full" aria-label="领域">
-          {% for domain in domains %}
-            <option value="{{ domain.id }}" {% if prompt.domain_id == domain.id %}selected{% endif %}>{{ domain.name }}</option>
-          {% endfor %}
-        </select>
-        <p style="margin-bottom:0"><button class="secondary" type="submit">保存领域</button></p>
-      </form>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>测试用例</h2><span class="extra">共 {{ cases|length }} 个</span></div>
-      <p class="small muted">包含本提示词的用例，以及所属领域「{{ prompt.domain_name or "未分类" }}」的领域用例。领域用例适用于该领域的所有提示词。</p>
+  <form method="post" action="/prompts/{{ prompt.id }}/evaluate" class="toolbar">
+    <select name="test_case_id" aria-label="测试用例">
+      <option value="">不指定测试用例</option>
       {% for case in cases %}
-        <div class="list-item small"><p><strong>{{ case.name }}</strong> <span class="tag">{{ ("领域用例 · " ~ (prompt.domain_name or "未分类")) if case.scope == "domain" else "本提示词用例" }}</span></p><p>{{ case.input_text }}</p><p class="muted">{{ case.expected_notes }}</p></div>
-      {% else %}
-        <div class="empty plain">还没有可用的测试用例。</div>
+        <option value="{{ case.id }}">{{ case.name }}{{ "（领域用例）" if case.scope == "domain" else "" }}</option>
       {% endfor %}
-      <h2 class="section-gap">添加用例</h2>
-      <form method="post" action="/prompts/{{ prompt.id }}/cases">
-        <label for="c-name">名称</label>
-        <input id="c-name" name="name" required class="full">
-        <label for="c-input">输入</label>
-        <textarea id="c-input" name="input_text" style="min-height:80px"></textarea>
-        <label for="c-expected">期望要点</label>
-        <textarea id="c-expected" name="expected_notes" style="min-height:80px"></textarea>
-        <p style="margin-bottom:0"><button class="secondary" type="submit">添加用例</button></p>
-      </form>
-    </section>
+    </select>
+    <input type="hidden" name="mode" value="auto">
+    <button type="submit">开始评测</button>
+  </form>
+  <p class="small muted">已配置大模型密钥时使用模型评测，否则使用规则评测。失败时自动回退到规则评测。</p>
+  <h2 class="section-gap">人工评分</h2>
+  <form method="post" action="/prompts/{{ prompt.id }}/evaluate/manual">
+    <div class="manual-grid">
+      {% for key, label in labels.items() %}
+        <label>{{ label }} <input type="number" name="{{ key }}" min="0" max="100" step="0.1" value="70"></label>
+      {% endfor %}
+    </div>
+    <label for="m-rationale">人工评语</label>
+    <input id="m-rationale" name="rationale" class="full" placeholder="可选">
+    <p><button class="secondary" type="submit">保存人工评分</button></p>
+  </form>
+  <h2 class="section-gap">评测历史</h2>
+  {% for item in history %}
+    <div class="list-item small">
+      <div class="list-meta">
+        <span class="tag blue">{{ item.overall }} 分</span>
+        <span class="muted">{{ method_labels.get(item.method, item.method) }} · v{{ item.version }} · {{ item.created_at|shanghai }}</span>
+        {% if item.version != prompt.current_version %}<span class="status off">历史版本</span>{% endif %}
+      </div>
+      <p class="muted">相关 {{ item.relevance }} / 准确 {{ item.accuracy }} / 完整 {{ item.completeness }} / 清晰 {{ item.clarity }} / 格式 {{ item.format_compliance }}</p>
+      <p>{{ item.rationale }}</p>
+    </div>
+  {% else %}
+    <div class="empty plain">还没有评测记录。</div>
+  {% endfor %}
+</section>
+<section class="card" data-panel="versions">
+  <div class="card-head"><h2>版本与对比</h2></div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>版本</th><th>说明</th><th class="num">最近评测</th><th>时间</th><th></th></tr></thead>
+    <tbody>
+    {% for row in version_scores %}
+      <tr>
+        <td class="nowrap">v{{ row.version.version }}{% if row.version.version == prompt.current_version %} <span class="status on">当前</span>{% endif %}</td>
+        <td>{{ row.version.note }}</td>
+        <td class="num">{{ row.evaluation.overall if row.evaluation else "未评测" }}</td>
+        <td class="small nowrap muted">{{ row.version.created_at|shanghai }}</td>
+        <td class="nowrap">
+          {% if row.version.version != prompt.current_version %}
+          <form method="post" action="/prompts/{{ prompt.id }}/rollback">
+            <input type="hidden" name="version" value="{{ row.version.version }}">
+            <button class="secondary small-btn" type="submit">回滚到此版本</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
   </div>
-</div>
+  <h2 class="section-gap">保存新版本</h2>
+  <form method="post" action="/prompts/{{ prompt.id }}/versions">
+    <label for="v-title">新版本标题</label>
+    <input id="v-title" name="title" value="{{ prompt.title }}" class="full">
+    <label for="v-content">新版本正文</label>
+    <textarea id="v-content" name="content">{{ prompt.content }}</textarea>
+    <label for="v-note">说明</label>
+    <input id="v-note" name="note" value="手工新版本" class="full">
+    <p><button type="submit">保存为新版本</button></p>
+  </form>
+</section>
+<section class="card" data-panel="cases">
+  <div class="card-head"><h2>测试用例</h2><span class="extra">共 {{ cases|length }} 个</span></div>
+  <p class="small muted">包含本提示词的用例，以及所属领域「{{ prompt.domain_name or "未分类" }}」的领域用例。领域用例适用于该领域的所有提示词。</p>
+  {% for case in cases %}
+    <div class="list-item small"><p><strong>{{ case.name }}</strong> <span class="tag">{{ ("领域用例 · " ~ (prompt.domain_name or "未分类")) if case.scope == "domain" else "本提示词用例" }}</span></p><p>{{ case.input_text }}</p><p class="muted">{{ case.expected_notes }}</p></div>
+  {% else %}
+    <div class="empty plain">还没有可用的测试用例。</div>
+  {% endfor %}
+  <h2 class="section-gap">添加用例</h2>
+  <form method="post" action="/prompts/{{ prompt.id }}/cases">
+    <label for="c-name">名称</label>
+    <input id="c-name" name="name" required class="full">
+    <label for="c-input">输入</label>
+    <textarea id="c-input" name="input_text" style="min-height:80px"></textarea>
+    <label for="c-expected">期望要点</label>
+    <textarea id="c-expected" name="expected_notes" style="min-height:80px"></textarea>
+    <p style="margin-bottom:0"><button class="secondary" type="submit">添加用例</button></p>
+  </form>
+</section>
+<section class="card" data-panel="rank">
+  <div class="card-head"><h2>排名构成</h2></div>
+  <div class="score-big">{{ scored.score }}</div>
+  <ul class="score-parts">
+    <li><span class="muted">评测 × 40%</span><span class="bar"><i style="width: {{ scored.parts.evaluation }}%"></i></span><span class="v">{{ scored.parts.evaluation }}</span></li>
+    <li><span class="muted">用户评分 × 20%</span><span class="bar"><i style="width: {{ scored.parts.rating }}%"></i></span><span class="v">{{ scored.parts.rating }}</span></li>
+    <li><span class="muted">使用 × 15%</span><span class="bar"><i style="width: {{ scored.parts.usage }}%"></i></span><span class="v">{{ scored.parts.usage }}</span></li>
+    <li><span class="muted">新鲜度 × 15%</span><span class="bar"><i style="width: {{ scored.parts.recency }}%"></i></span><span class="v">{{ scored.parts.recency }}</span></li>
+    <li><span class="muted">来源质量 × 10%</span><span class="bar"><i style="width: {{ scored.parts.source }}%"></i></span><span class="v">{{ scored.parts.source }}</span></li>
+  </ul>
+  <p class="small muted">使用 {{ prompt.usage_count }} 次 · 评分 {{ prompt.rating_count }} 次</p>
+  <form method="post" action="/prompts/{{ prompt.id }}/rate" class="toolbar" style="margin-bottom:0">
+    <select name="stars" aria-label="星级">
+      {% for star in [5, 4, 3, 2, 1] %}<option value="{{ star }}">{{ star }} 星</option>{% endfor %}
+    </select>
+    <button class="secondary" type="submit">提交评分</button>
+  </form>
+</section>
 {% endblock %}

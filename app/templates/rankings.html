@@ -1,23 +1,31 @@
-{% extends "base.html" %}
+{% extends "workbench.html" %}
 {% set nav = "rankings" %}
 {% block title %}排行 · 提示词平台{% endblock %}
-{% block content %}
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>排行</h1>
-    <p class="lead">可查看总榜，也可以只看某一个领域。分数按公开公式计算，页面展示名次和综合分。</p>
-  </div>
-</div>
-<form class="filter-bar" method="get" action="/rankings">
+{% block heading %}排行{% endblock %}
+{% block subtitle %}可查看总榜，也可以只看某一个领域。未评测时评测分按中性先验计入综合分。{% endblock %}
+{% block panels %}
+<form class="card query compact" method="get" action="/rankings">
   <label class="field"><span>领域</span>
-  <select name="domain_id">
+  <select name="domain_id" aria-label="领域">
     <option value="">全部领域</option>
     {% for domain in domains %}
       <option value="{{ domain.id }}" {% if domain_id|string == domain.id|string %}selected{% endif %}>{{ domain.name }}</option>
     {% endfor %}
   </select></label>
-  <button type="submit">查看</button>
+  <div class="page-actions"><button type="submit">查看</button></div>
 </form>
+{% if items %}
+<div class="grid podium">
+  {% for item in items[:3] %}
+    <a class="card stat" href="/prompts/{{ item.id }}">
+      <span class="label">第 {{ item.rank }} 名</span>
+      <strong class="value">{{ item.score }}</strong>
+      <span class="cell-title">{{ item.title }}</span>
+      <span class="tag">{{ item.domain_name or "未分类" }}</span>
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
 <div class="split">
   <section class="card flush">
     <div class="card-head"><h2>{{ "领域排行" if domain_id else "总榜" }}</h2><span class="extra">共 {{ items|length }} 条</span></div>
@@ -43,8 +51,10 @@
     </div>
   </section>
   <section class="card">
-    <div class="card-head"><h2>排名公式</h2></div>
-    <div class="formula small">{{ formula }}</div>
+    <details class="formula-box">
+      <summary>排名公式</summary>
+      <div class="formula small">{{ formula }}</div>
+    </details>
   </section>
 </div>
 {% endblock %}

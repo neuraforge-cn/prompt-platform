@@ -1,29 +1,46 @@
-{% extends "base.html" %}
+{% extends "workbench.html" %}
 {% set nav = "home" %}
 {% block title %}总览 · 提示词平台{% endblock %}
-{% block content %}
+{% block heading %}总览{% endblock %}
+{% block subtitle %}今日新增 {{ trend.values()|list|last }} 条 · {{ stats.sources }} 个采集来源已启用{% endblock %}
+{% block actions %}
+  <a class="button secondary" href="/collect">每日采集</a>
+  <a class="button secondary" href="/evaluate">进入评测</a>
+{% endblock %}
+{% block panels %}
 {% set trigger_labels = {"scheduled": "定时采集", "catchup": "启动补采", "manual": "手动采集"} %}
 {% set status_labels = {"success": "成功", "partial": "部分失败", "failed": "失败", "running": "进行中", "busy": "忙碌"} %}
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>总览</h1>
-    <p class="lead">这里汇总提示词库、领域和最近一次采集。排名同时参考评测、评分、使用、新鲜度和来源质量。</p>
-  </div>
-  <div class="page-actions">
-    <a class="button secondary" href="/collect">去采集</a>
-    <a class="button" href="/prompts/new">新增提示词</a>
-  </div>
-</div>
+{% set coverage = (100 * stats.evaluated / stats.prompts)|round(1) if stats.prompts else 0 %}
 <div class="grid stats">
-  <div class="card stat"><div class="label">提示词</div><div class="value">{{ stats.prompts }}</div></div>
-  <div class="card stat"><div class="label">领域（含未分类）</div><div class="value">{{ stats.domains }}</div></div>
-  <div class="card stat"><div class="label">已评测</div><div class="value">{{ stats.evaluated }}</div></div>
-  <div class="card stat"><div class="label">参与采集的来源</div><div class="value">{{ stats.sources }}</div></div>
+  {% for label, value, url in [
+    ("提示词总量", stats.prompts, "/prompts"), ("领域（含未分类）", stats.domains, "/domains"),
+    ("当前版本已评测", stats.evaluated, "/prompts?state=done"), ("评测覆盖率", coverage ~ "%", "/evaluate")] %}
+    <a class="card stat" href="{{ url }}"><span class="label">{{ label }}</span><strong class="value">{{ value }}</strong></a>
+  {% endfor %}
+</div>
+<div class="split insights">
+  <section class="card">
+    <div class="card-head"><h2>近 7 天新增</h2><span class="extra">合计 {{ trend.values()|sum }} 条 · 北京时间</span></div>
+    <div class="bars">
+      {% for date, count in trend.items() %}
+        <div><b>{{ count }}</b><i style="height:{{ 110 * count / (trend.values()|max or 1) }}px"></i><span>{{ date }}</span></div>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>领域分布 · 前 5</h2><a href="/domains">全部领域 →</a></div>
+    {% for domain in domains %}
+      <a class="distribution" href="/prompts?domain_id={{ domain.id }}">
+        <span>{{ domain.name }}</span><progress max="{{ stats.prompts or 1 }}" value="{{ domain.prompt_count }}"></progress>
+        <b>{{ domain.prompt_count }}</b>
+      </a>
+    {% else %}<div class="empty">暂无领域</div>{% endfor %}
+  </section>
 </div>
 <div class="split">
   <section class="card flush">
     <div class="card-head">
-      <h2>当前综合排名</h2>
+      <h2>当前综合排名 · TOP 10</h2>
       <a class="extra" href="/rankings">查看完整排行 →</a>
     </div>
     <div class="table-wrap">
@@ -44,8 +61,16 @@
     </table>
     </div>
   </section>
+  <div class="grid">
   <section class="card">
-    <div class="card-head"><h2>最近采集</h2></div>
+    <div class="card-head"><h2>最近评测</h2><a href="/evaluate">评测记录 →</a></div>
+    {% for row in recent %}
+      <div class="review"><a class="cell-title" href="/prompts/{{ row.prompt_id }}">{{ row.title }}</a>
+        <span class="muted">v{{ row.version }}</span><strong>{{ row.overall }} 分</strong></div>
+    {% else %}<div class="empty">暂无评测记录，<a href="/evaluate">开始评测</a></div>{% endfor %}
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>最近采集</h2><a href="/collect">采集日志 →</a></div>
     {% for run in runs %}
       <div class="run-item">
         <div class="list-meta small">
@@ -63,7 +88,7 @@
     {% else %}
       <div class="empty">还没有采集记录。可以到「每日采集」手动执行一次。</div>
     {% endfor %}
-    <p class="card-foot"><a class="button secondary small-btn" href="/collect">去采集</a></p>
   </section>
+  </div>
 </div>
 {% endblock %}

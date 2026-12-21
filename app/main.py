@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
@@ -25,7 +27,7 @@ from app.collection import (
 from app import scheduler
 from app.scheduler import catch_up_if_needed, start_scheduler, stop_scheduler
 from app.seed import seed_if_empty
-from app.timeutil import format_shanghai
+from app.timeutil import SHANGHAI, format_shanghai, parse_iso, shanghai_now
 
 logging.basicConfig(level=logging.INFO)
 
@@ -103,21 +105,38 @@ def home(request: Request):
     domains = library.list_domains()
     prompts = library.search_prompts()
     latest = evaluation.latest_scores_for_current_versions()
-    ranked = ranking.rank_prompts(prompts, latest)[:8]
-    runs = list_runs(5)
+    ranked = ranking.rank_prompts(prompts, latest)[:10]
+    runs = list_runs(3)
+    today = shanghai_now().date()
+    counts = Counter(parse_iso(p["created_at"]).astimezone(SHANGHAI).date() for p in prompts)
+    trend = {day.strftime("%m/%d"): counts[day]
+             for day in (today - timedelta(days=i) for i in range(6, -1, -1))}
+    recent = db.query("""
+        SELECT e.prompt_id, e.version, e.overall, p.title
+        FROM evaluations e JOIN prompts p ON p.id = e.prompt_id
+        ORDER BY e.id DESC LIMIT 4
+    """)
     stats = {
         "prompts": len(prompts),
         "domains": len(domains),
         "evaluated": sum(1 for value in latest.values() if value is not None),
         "sources": len([s for s in sources_with_standby() if int(s["enabled"]) == 1 and not s["standby"]]),
     }
-    return render(request, "home.html", stats=stats, ranked=ranked, runs=runs, domains=domains)
+    top_domains = sorted(domains, key=lambda d: d["prompt_count"], reverse=True)[:5]
+    return render(request, "home.html", stats=stats, ranked=ranked, runs=runs,
+                  domains=top_domains, trend=trend, recent=recent)
 
 
 @app.get("/prompts", response_class=HTMLResponse)
-def prompt_list(request: Request, q: str = "", domain_id: str = "", tag: str = "", source: str = "", page: int = 1):
+def prompt_list(request: Request, q: str = "", domain_id: str = "", tag: str = "",
+                source: str = "", page: int = 1, state: str = "", view: str = "list"):
     selected_domain = parse_optional_id(domain_id)
-    ranked = ranked_library(selected_domain, q, tag, source)
+    prompts = library.search_prompts(q=q, domain_id=selected_domain, tag=tag, source=source)
+    latest = evaluation.latest_scores_for_current_versions()
+    state = state if state in ("done", "pending") else ""
+    if state:
+        prompts = [p for p in prompts if (latest.get(int(p["id"])) is not None) == (state == "done")]
+    ranked = ranking.rank_prompts(prompts, latest)
     page = max(1, page)
     size = 20
     total = len(ranked)
@@ -128,6 +147,9 @@ def prompt_list(request: Request, q: str = "", domain_id: str = "", tag: str = "
         request,
         "prompts.html",
         items=items,
+        state=state,
+        view="cards" if view == "cards" else "list",
+        latest=latest,
         domains=library.list_domains(),
         sources=library.list_sources_in_library(),
         q=q,
@@ -518,10 +540,17 @@ def evaluate_page(request: Request, q: str = "", domain_id: str = "", page: int 
     )
     cfg = llm.llm_config()
     filtered = bool(q or selected_domain)
+    latest = evaluation.latest_scores_for_current_versions()
+    library_prompts = library.search_prompts()
+    evaluated = sum(1 for item in library_prompts if latest.get(int(item["id"])) is not None)
+    page_items = prompts[(page - 1) * size : page * size]
+    for item in page_items:
+        item["evaluated"] = latest.get(int(item["id"])) is not None
+        item["eval_score"] = latest.get(int(item["id"]))
     return render(
         request,
         "evaluate.html",
-        prompts=prompts[(page - 1) * size : page * size],
+        prompts=page_items,
         recent=recent,
         llm_configured=cfg["configured"],
         llm_model=cfg["model"],
@@ -534,7 +563,10 @@ def evaluate_page(request: Request, q: str = "", domain_id: str = "", page: int 
         pages=pages,
         total=total,
         filtered=filtered,
-        library_total=len(library.search_prompts()) if filtered else total,
+        library_total=len(library_prompts) if filtered else total,
+        evaluated=evaluated,
+        pending=len(library_prompts) - evaluated,
+        coverage=(round(100 * evaluated / len(library_prompts), 1) if library_prompts else 0),
     )
 
 

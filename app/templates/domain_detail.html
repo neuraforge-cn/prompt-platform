@@ -1,15 +1,11 @@
-{% extends "base.html" %}
+{% extends "workbench.html" %}
 {% set nav = "domains" %}
 {% block title %}{{ domain.name }} · 领域 · 提示词平台{% endblock %}
-{% block content %}
-<div class="page-head">
-  <div class="page-head-main">
-    <p class="breadcrumb"><a href="/domains">领域</a><span class="sep">/</span><span>{{ domain.name }}</span></p>
-    <h1>{{ domain.name }}</h1>
-    <p class="lead">{{ domain.description or "该领域的提示词库。" }} 共 {{ total }} 条，名次为领域内排名。</p>
-  </div>
-  <div class="page-actions"><a class="button secondary" href="/prompts?domain_id={{ domain.id }}">在提示词库中筛选</a></div>
-</div>
+{% block crumb %}<p class="breadcrumb"><a href="/domains">领域</a><span class="sep">/</span><span>{{ domain.name }}</span></p>{% endblock %}
+{% block heading %}{{ domain.name }}{% endblock %}
+{% block subtitle %}{{ domain.description or "该领域的提示词库。" }} 共 {{ total }} 条，名次为领域内排名。{% endblock %}
+{% block actions %}<a class="button secondary" href="/prompts?domain_id={{ domain.id }}">在提示词库中筛选</a>{% endblock %}
+{% block panels %}
 <div class="card flush">
   <div class="card-head"><h2>领域提示词</h2><span class="extra">共 {{ total }} 条</span></div>
   <div class="table-wrap">

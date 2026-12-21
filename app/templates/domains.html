@@ -1,23 +1,19 @@
-{% extends "base.html" %}
+{% extends "workbench.html" %}
 {% set nav = "domains" %}
 {% block title %}领域 · 提示词平台{% endblock %}
-{% block content %}
+{% block heading %}领域{% endblock %}
+{% block subtitle %}维护行业或专业领域。每个领域有自己的提示词库和领域内排名。删除领域后，其中的提示词会移到「未分类」。{% endblock %}
+{% block panels %}
 <script>document.documentElement.classList.add("js");</script>
-<div class="page-head">
-  <div class="page-head-main">
-    <h1>领域</h1>
-    <p class="lead">维护行业或专业领域。每个领域有自己的提示词库和领域内排名。删除领域后，其中的提示词会移到「未分类」。</p>
-  </div>
-</div>
-<form class="filter-bar" method="post" action="/domains">
+<form class="card query compact" method="post" action="/domains">
   <label class="field"><span>名称</span><input name="name" required placeholder="新领域名称"></label>
-  <label class="field" style="flex:1 1 260px"><span>说明</span><input name="description" placeholder="说明" style="min-width:240px;flex:1"></label>
-  <button type="submit">添加领域</button>
+  <label class="field grow"><span>说明</span><input name="description" placeholder="说明"></label>
+  <div class="page-actions"><button type="submit">添加领域</button></div>
 </form>
 <div class="card flush">
   <div class="card-head">
-    <h2>领域列表</h2>
-    <span class="extra">共 {{ domains|length }} 个</span>
+    <h2>领域列表 <span class="extra">共 {{ domains|length }} 个</span></h2>
+    <input type="search" data-filter-rows=".domain-table tbody tr" placeholder="搜索领域名称或说明" aria-label="搜索领域">
   </div>
   <div class="table-wrap">
   <table class="domain-table">

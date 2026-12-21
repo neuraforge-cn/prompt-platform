@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block assets %}
+  <link rel="stylesheet" href="/static/workbench.css">
+  <script type="module" src="/static/workbench.js"></script>
+  {% block scripts %}{% endblock %}
+{% endblock %}
+{% block content %}
+  <header class="page-head">
+    <div class="page-head-main">
+      {% block crumb %}{% endblock %}
+      <h1>{% block heading %}{% endblock %}</h1>
+      <p class="lead">{% block subtitle %}{% endblock %}</p>
+    </div>
+    <div class="page-actions">
+      {% block actions %}{% endblock %}
+      {% block primary %}
+      <a class="button" href="/prompts/new">＋ 新增提示词</a>
+      {% endblock %}
+    </div>
+  </header>
+  {% block panels %}{% endblock %}
+{% endblock %}
