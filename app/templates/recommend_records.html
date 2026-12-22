@@ -1,0 +1,63 @@
+{% extends "workbench.html" %}
+{% set nav = "recommend_records" %}
+{% block title %}推荐记录 · 提示词平台{% endblock %}
+{% block heading %}推荐记录{% endblock %}
+{% block subtitle %}查看每次场景推荐留下的记录、推荐结果，以及对应 agent 回传的最终整合结果。{% endblock %}
+{% block actions %}<a class="button secondary" href="/recommend">去场景推荐</a>{% endblock %}
+{% block panels %}
+<div class="grid stats">
+  <a class="card stat" href="/recommend/records"><span class="label">推荐记录</span><strong class="value">{{ counts.total }}</strong></a>
+  <a class="card stat" href="/recommend/records?status=pending"><span class="label">待回传</span><strong class="value">{{ counts.pending }}</strong></a>
+  <a class="card stat" href="/recommend/records?status=submitted"><span class="label">已回传</span><strong class="value">{{ counts.submitted }}</strong></a>
+</div>
+<form class="card query compact" method="get" action="/recommend/records">
+  <input type="search" name="q" value="{{ q }}" placeholder="搜索场景、agent 或猜测领域" aria-label="关键词">
+  <label class="field"><span>回传状态</span>
+    <select name="status">
+      <option value="">全部状态</option>
+      <option value="pending" {% if status == 'pending' %}selected{% endif %}>待回传</option>
+      <option value="submitted" {% if status == 'submitted' %}selected{% endif %}>已回传</option>
+    </select>
+  </label>
+  <label class="field"><span>来源</span>
+    <select name="source">
+      <option value="">全部来源</option>
+      <option value="web" {% if source == 'web' %}selected{% endif %}>页面检索</option>
+      <option value="mcp" {% if source == 'mcp' %}selected{% endif %}>MCP 调用</option>
+    </select>
+  </label>
+  <div class="page-actions">
+    <button type="submit">筛选</button>
+    {% if filtered %}<a class="button secondary" href="/recommend/records">重置</a>{% endif %}
+  </div>
+</form>
+<section class="card flush">
+  <div class="card-head"><h2>记录列表</h2><span class="extra">{% if filtered %}符合条件 {{ total }} 条，全部共 {{ counts.total }} 条{% else %}共 {{ total }} 条{% endif %}</span></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>编号</th><th>时间</th><th>场景</th><th>来源</th><th>agent</th><th>结果</th><th>回传</th></tr></thead>
+      <tbody>
+      {% for item in items %}
+        <tr>
+          <td class="nowrap"><a href="/recommend/records/{{ item.id }}">#{{ item.id }}</a></td>
+          <td class="nowrap">{{ item.created_at|shanghai }}</td>
+          <td><a class="cell-title" href="/recommend/records/{{ item.id }}">{{ item.scene[:56] }}{% if item.scene|length > 56 %}…{% endif %}</a></td>
+          <td>{{ item.source_label }}</td>
+          <td>{{ item.agent_name or "—" }}</td>
+          <td>{{ item.item_count }} 条</td>
+          <td><span class="status {{ 'on' if item.status == 'submitted' else 'partial' }}">{{ item.status_label }}</span></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7"><div class="empty">{% if filtered %}没有符合条件的推荐记录。可以调整筛选或 <a href="/recommend/records">重置</a>。{% else %}还没有推荐记录。{% endif %}</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pager">
+    <span class="total">共 {{ total }} 条</span>
+    {% if page > 1 %}<a href="/recommend/records?q={{ q|urlencode }}&status={{ status }}&source={{ source }}&page={{ page - 1 }}">上一页</a>{% else %}<span class="disabled">上一页</span>{% endif %}
+    <span class="current">{{ page }}</span><span class="muted">/ {{ pages }} 页</span>
+    {% if page < pages %}<a href="/recommend/records?q={{ q|urlencode }}&status={{ status }}&source={{ source }}&page={{ page + 1 }}">下一页</a>{% else %}<span class="disabled">下一页</span>{% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -117,6 +117,9 @@
 .recommend-item { padding: 16px 20px; border-top: 1px solid var(--line); }
 .recommend-item .pre { margin: 10px 0; max-height: 160px; overflow: auto; }
 .formula-note { margin: 12px 0 0; }
+.recommend-item + .recommend-item { border-top: 1px solid var(--line); }
+section.card form .field { display: grid; gap: 6px; margin: 12px 0; }
+section.card form textarea { min-height: 140px; }
 @media (max-width: 1340px) {
   .query { grid-template-columns: 2fr 1fr 1fr; }
   .query.compact { grid-template-columns: minmax(0, 1fr) minmax(160px, 1fr) auto; }

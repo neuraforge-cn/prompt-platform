@@ -2,7 +2,8 @@
 {% set nav = "recommend" %}
 {% block title %}场景推荐 · 提示词平台{% endblock %}
 {% block heading %}场景推荐{% endblock %}
-{% block subtitle %}描述你要完成的任务或使用场景，系统会从提示词库中检索并推荐更匹配的条目。{% if llm_ready() %}已配置大模型时，会在本地召回后再重排。{% else %}当前使用本地匹配。{% endif %}{% endblock %}
+{% block subtitle %}描述你要完成的任务或使用场景，系统会从提示词库中检索并推荐更匹配的条目。每次检索都会留下推荐记录和推荐结果。{% if llm_ready() %}已配置大模型时，会在本地召回后再重排。{% else %}当前使用本地匹配。{% endif %}{% endblock %}
+{% block actions %}<a class="button secondary" href="/recommend/records">查看推荐记录</a>{% endblock %}
 {% block panels %}
 <form class="card scene-form" method="post" action="/recommend" data-busy="检索中…">
   <label for="scene">场景内容 <span class="muted" data-scene-count></span></label>
@@ -22,7 +23,7 @@
 {% if searched %}
 <section class="card flush">
   <div class="card-head">
-    <h2>推荐结果 <span class="extra">共 {{ items|length }} 条{% if guessed_domain %} · 场景更接近「{{ guessed_domain }}」{% endif %}</span></h2>
+    <h2>推荐结果 <span class="extra">共 {{ items|length }} 条{% if guessed_domain %} · 场景更接近「{{ guessed_domain }}」{% endif %}{% if record %} · 记录 #{{ record.id }}{% endif %}</span></h2>
     <span class="status {{ 'on' if method == 'llm' else 'partial' }}">{{ "大模型重排" if method == "llm" else "本地匹配" }}</span>
   </div>
   <div class="recommend-list">
@@ -51,6 +52,53 @@
     {% endfor %}
   </div>
 </section>
+{% if record %}
+<section class="card">
+  <div class="card-head">
+    <h2>回传最终整合结果</h2>
+    <a class="small" href="/recommend/records/{{ record.id }}">打开这条记录</a>
+  </div>
+  <p class="small muted">把推荐提示词交给对应 agent 使用后，请回传该 agent 中的最终整合结果。</p>
+  <form method="post" action="/recommend/records/{{ record.id }}/feedback">
+    <label class="field"><span>对应 agent</span>
+      <input name="agent_name" maxlength="80" placeholder="例如：信贷材料核对助手" value="{{ record.agent_name }}">
+    </label>
+    <label class="field"><span>采用的提示词</span>
+      <select name="prompt_id">
+        <option value="">未指定</option>
+        {% for item in items %}
+          <option value="{{ item.id }}">{{ item.rank }}. {{ item.title }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label for="integrated_result">最终整合结果</label>
+    <textarea id="integrated_result" name="integrated_result" required placeholder="粘贴提示词在对应 agent 中整合后的最终文本"></textarea>
+    <div class="page-actions"><button type="submit">保存整合结果</button></div>
+  </form>
+</section>
+{% endif %}
 <p class="small muted formula-note">本地匹配分 = 标题命中 × 8 + 标签命中 × 5 + 领域命中 × 4 + 正文命中 × 2 + 领域相关 × 3。同分时再比较综合分。</p>
+{% else %}
+<section class="card flush">
+  <div class="card-head"><h2>最近推荐记录</h2><a class="small" href="/recommend/records">全部记录</a></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>时间</th><th>场景</th><th>来源</th><th>结果</th><th>回传</th></tr></thead>
+      <tbody>
+      {% for item in recent %}
+        <tr>
+          <td class="nowrap">{{ item.created_at|shanghai }}</td>
+          <td><a class="cell-title" href="/recommend/records/{{ item.id }}">{{ item.scene[:48] }}{% if item.scene|length > 48 %}…{% endif %}</a></td>
+          <td>{{ item.source_label }}</td>
+          <td>{{ item.item_count }} 条</td>
+          <td><span class="status {{ 'on' if item.status == 'submitted' else 'partial' }}">{{ item.status_label }}</span></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5"><div class="empty">还没有推荐记录。填写场景后检索，就会留下记录和结果。</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endif %}
 {% endblock %}

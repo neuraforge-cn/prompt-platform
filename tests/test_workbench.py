@@ -43,6 +43,7 @@ def test_restyled_pages_keep_core_controls(db_path):
         "/rankings": "排名公式",
         "/collect": "立即采集",
         "/evaluate": "选择提示词",
+        "/recommend/records": "推荐记录",
     }
     for path, marker in pages.items():
         response = client.get(path)

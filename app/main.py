@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app import db, evaluation, identity, library, llm, mcp, ranking, recommend
+from app import db, evaluation, identity, library, llm, mcp, ranking, recommend, recommend_log
 from app.classify import reclassify_collected_prompts
 from app.collection import (
     start_network_probe,
@@ -163,14 +163,25 @@ def prompt_list(request: Request, q: str = "", domain_id: str = "", tag: str = "
     )
 
 
-def _recommend_page(request: Request, scene: str = "", domain_id: str = "", err: str = ""):
+def _recommend_page(
+    request: Request,
+    scene: str = "",
+    domain_id: str = "",
+    err: str = "",
+    save_record: bool = False,
+):
     selected_domain = parse_optional_id(domain_id)
     result = {"items": [], "method": "", "guessed_domain": "", "tokens": []}
+    record = None
     if scene.strip() and not err:
         try:
             result = recommend.recommend_for_scene(scene, selected_domain)
+            if save_record:
+                record_id = recommend_log.save_run(scene, selected_domain, result, "web")
+                record = recommend_log.get_run_detail(record_id)
         except ValueError as exc:
             err = str(exc)
+    recent = recommend_log.list_runs()[:5]
     return render(
         request,
         "recommend.html",
@@ -182,6 +193,8 @@ def _recommend_page(request: Request, scene: str = "", domain_id: str = "", err:
         guessed_domain=result["guessed_domain"],
         tokens=result["tokens"],
         searched=bool(scene.strip()),
+        record=record,
+        recent=recent,
         err=err or request.query_params.get("err", ""),
     )
 
@@ -194,7 +207,54 @@ def recommend_page(request: Request, scene: str = "", domain_id: str = ""):
 @app.post("/recommend", response_class=HTMLResponse)
 def recommend_submit(request: Request, scene: str = Form(""), domain_id: str = Form("")):
     err = "" if scene.strip() else "请填写场景内容"
-    return _recommend_page(request, scene, domain_id, err=err)
+    return _recommend_page(request, scene, domain_id, err=err, save_record=not err)
+
+
+@app.get("/recommend/records", response_class=HTMLResponse)
+def recommend_records(request: Request, q: str = "", status: str = "", source: str = "", page: int = 1):
+    rows = recommend_log.list_runs(status=status, source=source, q=q)
+    page = max(1, page)
+    size = 20
+    total = len(rows)
+    pages = max(1, (total + size - 1) // size)
+    page = min(page, pages)
+    items = rows[(page - 1) * size : page * size]
+    return render(
+        request,
+        "recommend_records.html",
+        items=items,
+        q=q,
+        status=status if status in recommend_log.STATUS_LABELS else "",
+        source=source if source in recommend_log.SOURCE_LABELS else "",
+        page=page,
+        pages=pages,
+        total=total,
+        counts=recommend_log.count_runs(),
+        filtered=bool(q or status or source),
+    )
+
+
+@app.get("/recommend/records/{run_id}", response_class=HTMLResponse)
+def recommend_record_detail(request: Request, run_id: int):
+    record = recommend_log.get_run_detail(run_id)
+    if record is None:
+        return redirect("/recommend/records", err="推荐记录不存在")
+    return render(request, "recommend_record.html", record=record)
+
+
+@app.post("/recommend/records/{run_id}/feedback")
+def recommend_record_feedback(
+    run_id: int,
+    agent_name: str = Form(""),
+    prompt_id: str = Form(""),
+    integrated_result: str = Form(""),
+):
+    chosen = parse_optional_id(prompt_id)
+    try:
+        recommend_log.submit_feedback(run_id, integrated_result, agent_name=agent_name, prompt_id=chosen)
+    except ValueError as exc:
+        return redirect(f"/recommend/records/{run_id}", err=str(exc))
+    return redirect(f"/recommend/records/{run_id}", msg="已保存对应 agent 的最终整合结果")
 
 
 @app.get("/prompts/new", response_class=HTMLResponse)

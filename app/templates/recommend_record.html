@@ -1,0 +1,74 @@
+{% extends "workbench.html" %}
+{% set nav = "recommend_records" %}
+{% block title %}推荐记录 #{{ record.id }} · 提示词平台{% endblock %}
+{% block crumb %}<p class="crumb"><a href="/recommend/records">推荐记录</a> / #{{ record.id }}</p>{% endblock %}
+{% block heading %}推荐记录 #{{ record.id }}{% endblock %}
+{% block subtitle %}{{ record.created_at|shanghai }} · {{ record.source_label }}{% if record.guessed_domain %} · 场景更接近「{{ record.guessed_domain }}」{% endif %}{% endblock %}
+{% block actions %}
+  <span class="status {{ 'on' if record.status == 'submitted' else 'partial' }}">{{ record.status_label }}</span>
+  <a class="button secondary" href="/recommend/records">返回列表</a>
+{% endblock %}
+{% block panels %}
+<section class="card">
+  <div class="card-head"><h2>场景内容</h2><span class="extra">{{ "大模型重排" if record.method == "llm" else "本地匹配" }}</span></div>
+  <p>{{ record.scene }}</p>
+  <p class="meta-line">
+    {% if record.domain_name %}<span class="tag">限定 {{ record.domain_name }}</span>{% endif %}
+    {% if record.agent_name %}<span class="muted">agent：{{ record.agent_name }}</span>{% endif %}
+    <span class="muted">推荐 {{ record.item_count }} 条</span>
+  </p>
+</section>
+<section class="card flush">
+  <div class="card-head"><h2>推荐结果</h2><span class="extra">共 {{ record.results|length }} 条</span></div>
+  <div class="recommend-list">
+    {% for item in record.results %}
+      <article class="recommend-item">
+        <div class="card-head">
+          <div>
+            <span class="rank {{ 'top-1' if item.rank == 1 else ('top' if item.rank <= 3 else '') }}">{{ item.rank }}</span>
+            {% if item.prompt_id %}<a class="cell-title" href="/prompts/{{ item.prompt_id }}">{{ item.title }}</a>{% else %}<span class="cell-title">{{ item.title }}</span>{% endif %}
+          </div>
+          <span class="extra">匹配 {{ item.match }} · 综合 {{ item.score }}</span>
+        </div>
+        <p class="meta-line">
+          <span class="tag">{{ item.domain_name or "未分类" }}</span>
+          <span class="muted">v{{ item.version }}{% if item.source %} · {{ item.source }}{% endif %}</span>
+        </p>
+        {% if item.reasons %}<p class="small muted">{{ item.reasons|join("；") }}</p>{% endif %}
+        <div class="pre small" id="rec-{{ item.id }}">{{ item.content }}</div>
+      </article>
+    {% else %}
+      <div class="empty">这次检索没有留下推荐结果。</div>
+    {% endfor %}
+  </div>
+</section>
+<section class="card">
+  <div class="card-head"><h2>最终整合结果</h2></div>
+  {% if record.feedback %}
+    <p class="meta-line">
+      <span class="muted">回传时间 {{ record.feedback.created_at|shanghai }}</span>
+      {% if record.feedback.agent_name %}<span class="tag">{{ record.feedback.agent_name }}</span>{% endif %}
+      {% if record.feedback.prompt_id %}<a class="small" href="/prompts/{{ record.feedback.prompt_id }}">采用提示词 #{{ record.feedback.prompt_id }}</a>{% endif %}
+    </p>
+    <div class="pre">{{ record.feedback.integrated_result }}</div>
+  {% else %}
+    <p class="small muted">获取推荐词之后，需要回传提示词在对应 agent 中的最终整合结果。</p>
+  {% endif %}
+  <form method="post" action="/recommend/records/{{ record.id }}/feedback">
+    <label class="field"><span>对应 agent</span>
+      <input name="agent_name" maxlength="80" placeholder="例如：信贷材料核对助手" value="{{ record.agent_name }}">
+    </label>
+    <label class="field"><span>采用的提示词</span>
+      <select name="prompt_id">
+        <option value="">未指定</option>
+        {% for item in record.results %}
+          <option value="{{ item.prompt_id }}" {% if record.feedback and record.feedback.prompt_id == item.prompt_id %}selected{% endif %}>{{ item.rank }}. {{ item.title }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label for="integrated_result">最终整合结果</label>
+    <textarea id="integrated_result" name="integrated_result" required placeholder="粘贴提示词在对应 agent 中整合后的最终文本">{% if record.feedback %}{{ record.feedback.integrated_result }}{% endif %}</textarea>
+    <div class="page-actions"><button type="submit">{{ "更新整合结果" if record.feedback else "保存整合结果" }}</button></div>
+  </form>
+</section>
+{% endblock %}

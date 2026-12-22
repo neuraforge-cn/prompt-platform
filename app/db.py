@@ -294,11 +294,49 @@ CREATE TABLE IF NOT EXISTS app_meta (
 CREATE TABLE IF NOT EXISTS schema_migrations (
   name TEXT PRIMARY KEY
 );
+CREATE TABLE IF NOT EXISTS recommend_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scene TEXT NOT NULL,
+  domain_id INTEGER REFERENCES domains(id),
+  domain_name TEXT NOT NULL DEFAULT '',
+  method TEXT NOT NULL DEFAULT '',
+  guessed_domain TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'web',
+  agent_name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  item_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  submitted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS recommend_results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES recommend_runs(id),
+  prompt_id INTEGER,
+  rank INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  domain_name TEXT NOT NULL DEFAULT '',
+  version INTEGER NOT NULL DEFAULT 1,
+  match INTEGER NOT NULL DEFAULT 0,
+  score REAL NOT NULL DEFAULT 0,
+  reasons TEXT NOT NULL DEFAULT '[]',
+  content TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS recommend_feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL UNIQUE REFERENCES recommend_runs(id),
+  prompt_id INTEGER,
+  agent_name TEXT NOT NULL DEFAULT '',
+  integrated_result TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_prompts_hash ON prompts(content_hash);
 CREATE INDEX IF NOT EXISTS idx_prompts_domain ON prompts(domain_id);
 CREATE INDEX IF NOT EXISTS idx_prompts_source_url ON prompts(source_url);
 CREATE INDEX IF NOT EXISTS idx_versions_prompt ON prompt_versions(prompt_id);
 CREATE INDEX IF NOT EXISTS idx_eval_prompt ON evaluations(prompt_id, version);
+CREATE INDEX IF NOT EXISTS idx_recommend_runs_created ON recommend_runs(created_at);
+CREATE INDEX IF NOT EXISTS idx_recommend_results_run ON recommend_results(run_id, rank);
 """
 
 
